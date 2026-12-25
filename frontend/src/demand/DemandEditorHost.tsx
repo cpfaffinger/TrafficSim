@@ -19,6 +19,7 @@ export interface DemandEditorHostProps {
   readOnly: boolean;
   onSave?: (demand: Record<string, unknown>) => Promise<void>;
   onClose: () => void;
+  onDirty?: (dirty: boolean) => void;
   loadBuiltins?: () => Promise<Builtins>;
 }
 
@@ -48,7 +49,7 @@ export function demandPick(pkg: NetworkPackage, target: PickTarget | null): Dema
 }
 
 /** Glue between the demand editor, the WASM catalogues and the zone overlay in the 3D scene. */
-export function DemandEditorHost({ scenario, pkg, sceneRef, target, readOnly, onSave, onClose, loadBuiltins }: DemandEditorHostProps) {
+export function DemandEditorHost({ scenario, pkg, sceneRef, target, readOnly, onSave, onClose, onDirty, loadBuiltins }: DemandEditorHostProps) {
   const builtins = useBuiltins(loadBuiltins);
   const overlay = useRef<DemandOverlay | null>(null);
   const last = useRef<DemandHighlight>({ zone: null, from: null, to: null, nodes: [] });
@@ -86,6 +87,7 @@ export function DemandEditorHost({ scenario, pkg, sceneRef, target, readOnly, on
       picked={picked}
       onSave={onSave}
       onClose={onClose}
+      onDirty={onDirty}
       onHighlight={onHighlight}
     />
   );

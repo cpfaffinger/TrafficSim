@@ -204,7 +204,7 @@ export class ScenarioClient {
       seed: run.seed,
       simulatedSeconds: run.simulatedSeconds,
       summary: run.summary,
-      bucketFormat: run.buckets ? 'lane-cells-v1' : '',
+      bucketFormat: 'lane-cells-v1', // required by the API, also without a stored history
       buckets: run.buckets ? bytesToBase64(run.buckets) : '',
     };
     return this.json<RunSummary>('POST', `/api/v1/scenarios/${enc(scenarioId)}/runs`, body, signal);

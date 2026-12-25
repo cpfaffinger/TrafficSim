@@ -12,13 +12,15 @@ export interface SharedScenarioPanelProps {
   api: SharedApi;
   token: string;
   onPackage: (pkg: NetworkPackage) => void;
+  /** The loaded scenario; its demand drives the simulation. */
+  onScenario?: (scenario: Scenario) => void;
   location?: { origin: string; pathname: string };
   /** Shows the scenario's demand read-only (#54). */
   onShowDemand?: (scenario: Scenario) => void;
 }
 
 /** Read-only viewer mode (#76): loads a shared scenario and its network; no edit tools. */
-export function SharedScenarioPanel({ api, token, onPackage, location = window.location, onShowDemand }: SharedScenarioPanelProps) {
+export function SharedScenarioPanel({ api, token, onPackage, onScenario, location = window.location, onShowDemand }: SharedScenarioPanelProps) {
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [issues, setIssues] = useState<EditIssue[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +32,7 @@ export function SharedScenarioPanel({ api, token, onPackage, location = window.l
         if (controller.signal.aborted) return;
         setScenario(s);
         setIssues(result.issues);
+        onScenario?.(s);
         onPackage(parseNetworkPackage(result.pkg));
       })
       .catch((e: unknown) => {
@@ -37,7 +40,7 @@ export function SharedScenarioPanel({ api, token, onPackage, location = window.l
         setError(e instanceof Error ? e.message : 'Unexpected error');
       });
     return () => controller.abort();
-  }, [api, token, onPackage]);
+  }, [api, token, onPackage, onScenario]);
 
   return (
     <section aria-label="Shared scenario" className="scenario-panel">

@@ -136,6 +136,20 @@ describe('speed and restrictions (#67)', () => {
     expect(tags(setSpeedLimit(ctx(), link('l1'), 30, false).ops)).toEqual({ 'maxspeed:backward': '30', 'maxspeed:lanes:backward': null });
     expect(tags(setSpeedLimit(ctx(), link('l1'), 30, true).ops)).toMatchObject({ maxspeed: '30', 'maxspeed:forward': null });
     expect(tags(setSpeedLimit(ctx(), link('l4'), null, false).ops).maxspeed).toBeNull();
+  });
+
+  it('resets one direction to the default although the limit was set for both', () => {
+    // `maxspeed` would still apply to this direction: it moves to the other one.
+    const kmh = String(Math.round(link('l0').speedLimit * 3.6));
+    expect(tags(setSpeedLimit(ctx(), link('l1'), null, false).ops)).toEqual({
+      maxspeed: null,
+      'maxspeed:backward': null,
+      'maxspeed:forward': kmh,
+      'maxspeed:lanes:backward': null,
+    });
+  });
+
+  it('checks speed limits', () => {
     expect(() => setSpeedLimit(ctx(), link('l4'), 300, true)).toThrow(/between 5 and 200/);
     expect(() => setSpeedLimit(ctx(), link('l4'), 33.3, true)).toThrow(EditError);
   });
@@ -144,7 +158,7 @@ describe('speed and restrictions (#67)', () => {
     expect(tags(setHgvBan(ctx(), link('l0'), true).ops)).toEqual({ hgv: 'no' });
     expect(tags(setHgvBan(ctx(), link('l0'), false).ops)).toEqual({ hgv: null });
     expect(tags(setDestinationOnly(ctx(), link('l0'), true).ops)).toEqual({ access: 'destination' });
-    expect(tags(setDestinationOnly(ctx(), link('l0'), false).ops)).toEqual({ access: null });
+    expect(tags(setDestinationOnly(ctx(), link('l0'), false).ops)).toEqual({ access: null, vehicle: null, motor_vehicle: null });
     expect(tags(setBusLane(ctx(), link('l2'), 0, true).ops)['bus:lanes:forward']).toBe('yes|designated');
     expect(() => setBusLane(ctx(), link('l4'), 0, true)).toThrow(/single-lane/);
     expect(() => setBusLane(ctx(), link('l4'), 2, true)).toThrow(EditError);

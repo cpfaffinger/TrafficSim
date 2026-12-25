@@ -93,7 +93,11 @@ export function smoothAlongLanes(values: Float32Array, lanes: readonly { firstCe
 /** Values of one metric for all cells of a bucket. */
 export function metricValues(bucket: CellBucket, metric: HeatmapMetric): Float32Array {
   const out = new Float32Array(bucket.density.length);
-  for (let c = 0; c < out.length; c++) out[c] = cellValue(bucket, c, metric);
+  for (let c = 0; c < out.length; c++) {
+    // No flow is bad only where vehicles stood; an empty road is neutral.
+    const empty = metric === 'flow' && bucket.flow[c] === 0 && !(bucket.density[c]! > 0);
+    out[c] = empty ? Number.NaN : cellValue(bucket, c, metric);
+  }
   return out;
 }
 

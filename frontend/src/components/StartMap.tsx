@@ -204,7 +204,8 @@ export function StartMap({ ring = null, onPick = null }: StartMapProps = {}) {
           ))}
         </svg>
       )}
-      <div className="start-map-zoom">
+      {/* Clicks on the buttons are no clicks on the map: they would add corners or zoom twice. */}
+      <div className="start-map-zoom" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1, 0, 0))}>
           +
         </button>

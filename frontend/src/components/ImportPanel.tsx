@@ -124,6 +124,10 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
 
   const select = (result: GeocodeResult) => {
     const bbox = proposeArea(result);
+    // The place replaces an outline drawn before.
+    setShape(null);
+    rectCorner.current = null;
+    setRect(null);
     setSelection({ label: result.label, bbox });
     setName(result.label.split(',')[0]?.trim() ?? result.label);
     setPhase(null);

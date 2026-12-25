@@ -70,6 +70,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const [simSettings, setSimSettings] = useState<SimulationSettings>({ demandScale: 100, truckShare: 0.08, seed: 1 });
   const [analysis, setAnalysis] = useState<ActivityAnalysis | null>(null);
   const [demandOpen, setDemandOpen] = useState(false);
+  const [demandDirty, setDemandDirty] = useState(false);
   // An area preview hides the start map (#140); an outline drawn without a search stays on it (#142).
   const [previewing, setPreviewing] = useState(false);
   const previewingRef = useRef(false);
@@ -145,6 +146,15 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
 
   const editor = useNetworkEditor({ sceneRef, index, client: scenarios, enabled: !readOnly && !demo && index !== null, showPackage });
   const openScenario = editor.session.scenario;
+  // The open scenario, or the shared one read-only.
+  const demandScenario = readOnly ? sharedScenario : openScenario;
+  const dirty = editor.session.dirty || demandDirty;
+  useEffect(() => {
+    if (!demandDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [demandDirty]);
   const heat = useHeatmap(sceneRef, pkg);
   // Browser run results for saving (#73): the worker answers a `results` request once.
   const pendingResults = useRef<((r: SimResults) => void) | null>(null);
@@ -152,7 +162,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
     pendingResults.current?.(r);
     pendingResults.current = null;
   }, []);
-  const sim = useNetworkSimulation(pkg, simSettings, sceneRef, openScenario?.demand ?? undefined, heat.onCells, onResults);
+  const sim = useNetworkSimulation(pkg, simSettings, sceneRef, demandScenario?.demand ?? undefined, heat.onCells, onResults);
   const { requestResults, watchVehicle, requestDebug } = sim;
 
   // Vehicle inspector (#125): the worker reports the watched vehicle with every stats frame. A new
@@ -240,8 +250,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const [runsVersion, setRunsVersion] = useState(0);
   const onRunsChanged = useCallback(() => setRunsVersion((v) => v + 1), []);
 
-  // Demand editor (#54): the open scenario, or the shared one read-only.
-  const demandScenario = readOnly ? sharedScenario : openScenario;
+  // Demand editor (#54).
   const openScenarioId = openScenario?.id;
   const { setScenario } = editor.session;
   const saveDemand = useCallback(
@@ -250,10 +259,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
     },
     [openScenarioId, scenarios, setScenario],
   );
-  const showSharedDemand = useCallback((s: Scenario) => {
-    setSharedScenario(s);
-    setDemandOpen(true);
-  }, []);
+  const showSharedDemand = useCallback(() => setDemandOpen(true), []);
 
   // Data basis of the generated scenarios (#115).
   const baselineForAnalysis = pkg?.baselineId ?? null;
@@ -271,11 +277,11 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
 
   const onPackage = useCallback(
     (p: NetworkPackage) => {
-      if (!confirmDiscard(editor.session.dirty, (m) => window.confirm(m))) return;
+      if (!confirmDiscard(dirty, (m) => window.confirm(m))) return;
       showPackage(p, false);
       if (p.baselineId) startBaseline(p, p.baselineId);
     },
-    [showPackage, startBaseline, editor.session.dirty],
+    [showPackage, startBaseline, dirty],
   );
   const onSharedPackage = useCallback((p: NetworkPackage) => showPackage(p, false), [showPackage]);
 
@@ -287,7 +293,8 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
       return;
     }
     setStartRing(null);
-    previewingRef.current = !!area && area.length > 0;
+    // An outline started (or cleared) over a shown area keeps that area on screen.
+    previewingRef.current = !!area && (area.length > 0 || previewingRef.current);
     setPreviewing(previewingRef.current);
     sceneRef.current?.showAreaPreview(area, closed ?? true);
   }, []);
@@ -316,7 +323,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
     <div className="viewer">
       <aside className="panel">
         {readOnly ? (
-          <SharedScenarioPanel api={scenarios} token={shareToken} onPackage={onSharedPackage} onShowDemand={showSharedDemand} />
+          <SharedScenarioPanel api={scenarios} token={shareToken} onPackage={onSharedPackage} onScenario={setSharedScenario} onShowDemand={showSharedDemand} />
         ) : demo ? (
           <DemoIntro error={demoError} />
         ) : (
@@ -351,7 +358,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
             stats={sim.stats}
             time={sim.time}
             timeOfDay={sim.timeOfDay}
-            scenarioName={openScenario?.name ?? null}
+            scenarioName={demandScenario?.name ?? null}
             vehicles={sim.vehicles}
             error={sim.error}
             onPlay={sim.play}
@@ -384,7 +391,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
         {editing && (
           <>
             <EditorToolbar session={editor.session} mode={editor.mode} onMode={editor.setMode} onSave={() => void editor.session.save()} />
-            <ScenarioPanel api={scenarios} session={editor.session} onEditDemand={() => setDemandOpen(true)} />
+            <ScenarioPanel api={scenarios} session={{ ...editor.session, dirty }} onEditDemand={() => setDemandOpen(true)} />
             {openScenario && (
               <RunsPanel
                 api={scenarios}
@@ -395,7 +402,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
               />
             )}
             {pkg && editor.session.baselineId && (
-              <ComparePanel api={scenarios} baselineId={editor.session.baselineId} pkg={pkg} onDiff={heat.setDiff} refreshKey={runsVersion} />
+              <ComparePanel key={editor.session.baselineId} api={scenarios} baselineId={editor.session.baselineId} pkg={pkg} onDiff={heat.setDiff} refreshKey={runsVersion} />
             )}
           </>
         )}
@@ -414,6 +421,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
             readOnly={readOnly}
             onSave={readOnly ? undefined : saveDemand}
             onClose={() => setDemandOpen(false)}
+            onDirty={setDemandDirty}
           />
         )}
         {(pkg || previewing) && (

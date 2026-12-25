@@ -86,6 +86,32 @@ describe('ImportPanel', () => {
   });
 
 
+  it('imports the place searched last, not an outline drawn before', async () => {
+    const api = fakeApi();
+    let draw: ((p: readonly [number, number]) => void) | null = null;
+    const onDraw = vi.fn((h: ((p: readonly [number, number]) => void) | null) => {
+      draw = h;
+    });
+    const onArea = vi.fn();
+    render(<ImportPanel api={api} onArea={onArea} onDraw={onDraw} onPackage={vi.fn()} onGeocoderAttribution={vi.fn()} language="en" sleep={() => Promise.resolve()} />);
+    fireEvent.click(screen.getByText('Draw a polygon'));
+    await waitFor(() => expect(draw).not.toBeNull());
+    for (const p of [
+      [14.28, 48.29],
+      [14.3, 48.29],
+      [14.29, 48.3],
+    ] as const) {
+      draw!(p);
+    }
+    await waitFor(() => expect(onArea).toHaveBeenLastCalledWith(expect.any(Array), true));
+    await searchAndPick();
+    fireEvent.click(screen.getByText('Import this area'));
+    await waitFor(() => expect(api.startImport).toHaveBeenCalled());
+    const area = api.startImport.mock.calls[0]![0] as number[];
+    expect(area).toHaveLength(4);
+    expect(area[0]).toBeGreaterThan(16);
+  });
+
   it('draws a polygon on the map without a search first (#142)', async () => {
     const api = fakeApi();
     let draw: ((p: readonly [number, number]) => void) | null = null;

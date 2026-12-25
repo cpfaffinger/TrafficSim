@@ -135,7 +135,15 @@ export function setSpeedLimit(ctx: LinkEditContext, link: Link, kmh: number | nu
       'maxspeed:lanes:backward': null,
     });
   }
-  return tagEdit(ctx, link, `${label} (${direction})`, { [`maxspeed:${direction}`]: value, [`maxspeed:lanes:${direction}`]: null });
+  const tags: TagChanges = { [`maxspeed:${direction}`]: value, [`maxspeed:lanes:${direction}`]: null };
+  if (kmh === null) {
+    // `maxspeed` applies to both directions: keep it for the other one only.
+    const opposite = oppositeOf(ctx.index, link);
+    const kept = opposite && !opposite.assumed.includes('speedLimit') ? String(Math.round(opposite.speedLimit * 3.6)) : null;
+    tags.maxspeed = null;
+    tags[direction === 'forward' ? 'maxspeed:backward' : 'maxspeed:forward'] = kept;
+  }
+  return tagEdit(ctx, link, `${label} (${direction})`, tags);
 }
 
 export function setHgvBan(ctx: LinkEditContext, link: Link, banned: boolean): EditResult {
@@ -143,9 +151,10 @@ export function setHgvBan(ctx: LinkEditContext, link: Link, banned: boolean): Ed
 }
 
 export function setDestinationOnly(ctx: LinkEditContext, link: Link, destinationOnly: boolean): EditResult {
-  return tagEdit(ctx, link, destinationOnly ? 'Destination traffic only' : 'Through traffic allowed', {
-    access: destinationOnly ? 'destination' : null,
-  });
+  // The more specific keys win over `access`, so the restriction may come from any of them.
+  return destinationOnly
+    ? tagEdit(ctx, link, 'Destination traffic only', { access: 'destination' })
+    : tagEdit(ctx, link, 'Through traffic allowed', { access: null, vehicle: null, motor_vehicle: null });
 }
 
 /** Solid (no overtaking) or dashed centre line of a two-way road. */

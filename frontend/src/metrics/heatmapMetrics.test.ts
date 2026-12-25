@@ -18,6 +18,11 @@ describe('heatmap metrics (#59)', () => {
     expect(metricColor('density', Number.NaN)).toBe(EMPTY);
   });
 
+  it('shows no flow as empty where there was no traffic, but as bad where vehicles stood', () => {
+    const cells = { ...bucket, flow: new Uint16Array([0, 0, 4]), density: new Float32Array([0, 80, 10]) };
+    expect(Array.from(metricValues(cells, 'flow'))).toEqual([Number.NaN, 0, 4]);
+  });
+
   it('uses a diverging scale for differences', () => {
     expect(diffColor('speedRatio', 0)).toEqual([0.86, 0.87, 0.89]);
     diffColor('speedRatio', 1).forEach((v, i) => expect(v).toBeCloseTo([0.24, 0.39, 0.87][i]!)); // faster in B = blue

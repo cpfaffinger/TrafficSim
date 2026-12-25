@@ -79,6 +79,16 @@ describe('useEditorSession', () => {
     expect(client.preview).toHaveBeenCalledTimes(2);
   });
 
+  it('ends the pending state when an edit is undone before its preview', async () => {
+    const { client, session } = setup();
+    act(() => void session().apply(() => ({ label: 'Ban', ops: [ban] })));
+    expect(session().preview).toBe('pending');
+    act(() => session().undo());
+    expect(session().preview).toBe('idle');
+    await flush();
+    expect(client.preview).not.toHaveBeenCalled();
+  });
+
   it('reports edit errors instead of throwing', () => {
     const { session } = setup();
     let ok = true;

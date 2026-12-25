@@ -28,6 +28,7 @@ export function useHeatmap(sceneRef: RefObject<NetworkScene | null>, pkg: Networ
     setRange(null);
     setBucket(null);
     setReplaying(false);
+    setDiff(null); // its cells belong to the lanes of the previous network
   }, [pkg]);
 
   const onCells = useCallback((blob: ArrayBuffer) => {

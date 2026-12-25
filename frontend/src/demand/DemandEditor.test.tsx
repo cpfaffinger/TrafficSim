@@ -83,6 +83,20 @@ describe('DemandEditor overview (#54)', () => {
     expect(props.onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('reports unsaved changes until they are saved or the editor closes', async () => {
+    const onDirty = vi.fn();
+    const { view } = setup({ onDirty });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '08:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '09:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    view.unmount();
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
   it('adopts demand saved elsewhere', () => {
     const { props, view } = setup();
     view.rerender(<DemandEditor {...props} scenario={scenario({ ...generatedDemand('morning'), startTimeOfDay: 3600 })} />);

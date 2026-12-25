@@ -156,9 +156,12 @@ describe('SharedScenarioPanel (#76)', () => {
 
   it('loads the shared scenario read-only', async () => {
     const onPackage = vi.fn();
-    render(<SharedScenarioPanel api={sharedApi()} token="token_abcdefgh" onPackage={onPackage} location={location} />);
+    const onScenario = vi.fn();
+    render(<SharedScenarioPanel api={sharedApi()} token="token_abcdefgh" onPackage={onPackage} onScenario={onScenario} location={location} />);
     expect(screen.getByText('Read-only')).toBeTruthy();
     await screen.findByText('Base');
+    // The simulation runs with the demand of the shared scenario.
+    expect(onScenario).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
     expect(onPackage).toHaveBeenCalledWith(expect.objectContaining({ formatVersion: 1 }));
     expect(screen.getByRole('link', { name: 'Open the editor' }).getAttribute('href')).toBe('https://ts.test/');
     expect(screen.getByRole('link', { name: 'Network (GeoJSON)' })).toBeTruthy();

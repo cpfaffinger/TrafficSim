@@ -106,7 +106,7 @@ describe('ScenarioClient', () => {
     await c.saveRun('s1', { seed: 7, simulatedSeconds: 60, summary: { a: 1 }, buckets: new Uint8Array([76, 67, 86, 49]) });
     expect(JSON.parse(fetchFn.mock.calls[0]![1].body as string)).toEqual({ seed: 7, simulatedSeconds: 60, summary: { a: 1 }, bucketFormat: 'lane-cells-v1', buckets: 'TENWMQ==' });
     await c.saveRun('s1', { seed: 7, simulatedSeconds: 60, summary: {}, buckets: null });
-    expect(JSON.parse(fetchFn.mock.calls[1]![1].body as string)).toMatchObject({ bucketFormat: '', buckets: '' });
+    expect(JSON.parse(fetchFn.mock.calls[1]![1].body as string)).toMatchObject({ bucketFormat: 'lane-cells-v1', buckets: '' });
     expect(new Uint8Array(await c.getRunBuckets('r1'))).toEqual(new Uint8Array([1, 2, 3]));
     expect(await c.batchRunner()).toEqual({ available: true, maxSeeds: 20 });
     expect((await c.startBatch('s1', { seeds: 2, durationSeconds: 600 })).jobId).toBe('j1');

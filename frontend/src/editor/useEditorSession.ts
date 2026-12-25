@@ -73,7 +73,12 @@ export function useEditorSession({ client, onDisplay, debounceMs = 400 }: Editor
 
   // Live preview: recompile after edits (debounced); the newest request wins.
   useEffect(() => {
-    if (!baselineId || (displayed.current && sameChangeset(displayed.current, changeset))) return;
+    if (!baselineId) return;
+    if (displayed.current && sameChangeset(displayed.current, changeset)) {
+      // Back at the shown state, e.g. undone before the preview arrived.
+      setPreview((p) => (p === 'pending' || p === 'error' ? 'idle' : p));
+      return;
+    }
     if (changeset.length === 0 && basePkg.current) {
       displayed.current = changeset;
       setIssues([]);

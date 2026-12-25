@@ -43,6 +43,8 @@ export interface DemandEditorProps {
   onClose: () => void;
   onHighlight?: (highlight: DemandHighlight) => void;
   confirm?: (message: string) => boolean;
+  /** Told whenever unsaved changes appear or are gone (saved, discarded, editor closed). */
+  onDirty?: (dirty: boolean) => void;
 }
 
 const TABS: { id: DemandSection; label: string }[] = [
@@ -58,7 +60,7 @@ const json = (m: DemandModel) => JSON.stringify(serializeDemand(m));
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Unexpected error');
 
 /** Demand editor of the open scenario (#54): start time, OD matrix, boundary entries, curves and mixes. */
-export function DemandEditor({ scenario, pkg, builtins, readOnly = false, picked, onSave, onClose, onHighlight, confirm = (m) => window.confirm(m) }: DemandEditorProps) {
+export function DemandEditor({ scenario, pkg, builtins, readOnly = false, picked, onSave, onClose, onHighlight, onDirty, confirm = (m) => window.confirm(m) }: DemandEditorProps) {
   const [model, setModel] = useState<DemandModel>(() => parseDemand(scenario.demand));
   const [saved, setSaved] = useState(() => json(parseDemand(scenario.demand)));
   const [tab, setTab] = useState<DemandSection>('overview');
@@ -70,6 +72,11 @@ export function DemandEditor({ scenario, pkg, builtins, readOnly = false, picked
   const [saving, setSaving] = useState(false);
 
   const dirty = json(model) !== saved;
+  const unsaved = dirty && !readOnly;
+  useEffect(() => {
+    onDirty?.(unsaved);
+    return () => onDirty?.(false);
+  }, [unsaved, onDirty]);
 
   // The scenario's demand changed elsewhere (settings form, another save): adopt it unless edited here.
   const incoming = useMemo(() => json(parseDemand(scenario.demand)), [scenario.demand]);

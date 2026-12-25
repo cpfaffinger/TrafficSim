@@ -33,6 +33,16 @@ describe('parseNetworkPackage — golden fixture contract', () => {
     expect(pkg.connectors.every((c) => c.node === 'n0' && c.priority === 'signal')).toBe(true);
   });
 
+  it('keeps the vehicle dimension limits the simulation routes by (#125)', () => {
+    const raw = fixture();
+    links(raw)[0]!.limits = { maxLength: 12, maxWeight: 7.5 };
+    const parsed = parseNetworkPackage(raw);
+    expect(parsed.links[0]!.limits).toEqual({ maxLength: 12, maxWeight: 7.5 });
+    expect(parsed.links[1]).not.toHaveProperty('limits');
+    links(raw)[0]!.limits = { maxLength: 'x' };
+    expect(() => parseNetworkPackage(raw)).toThrow(NetworkPackageError);
+  });
+
   it('reads the motorway bridge pair', () => {
     const bridges = pkg.links.filter((l) => l.structure === 'bridge');
     expect(bridges.map((l) => l.id)).toEqual(['l9', 'l10']);

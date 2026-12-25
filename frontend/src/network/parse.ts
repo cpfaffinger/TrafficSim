@@ -161,6 +161,15 @@ function boundary(value: unknown, path: string): Boundary {
   return b;
 }
 
+function limits(value: unknown, path: string): NonNullable<Link['limits']> {
+  const o = obj(value, path);
+  const result: NonNullable<Link['limits']> = {};
+  for (const key of ['maxLength', 'maxWidth', 'maxHeight', 'maxWeight'] as const) {
+    if (o[key] !== undefined && o[key] !== null) result[key] = nonNeg(o[key], `${path}.${key}`);
+  }
+  return result;
+}
+
 function link(value: unknown, path: string): Link {
   const o = obj(value, path);
   const lanes = list(o.lanes, `${path}.lanes`, lane);
@@ -195,6 +204,7 @@ function link(value: unknown, path: string): Link {
     leftEdge: oneOf(LEFT_EDGES)(o.leftEdge, `${path}.leftEdge`),
     noLaneChangeZone: nonNeg(o.noLaneChangeZone ?? 0, `${path}.noLaneChangeZone`),
     assumed: list(o.assumed ?? [], `${path}.assumed`, str),
+    ...(o.limits === undefined || o.limits === null ? {} : { limits: limits(o.limits, `${path}.limits`) }),
     osmAfterFrom: nullable(o.osmAfterFrom, `${path}.osmAfterFrom`, num),
     osmBeforeTo: nullable(o.osmBeforeTo, `${path}.osmBeforeTo`, num),
     ...(o.osmForward === undefined ? {} : { osmForward: bool(o.osmForward, `${path}.osmForward`) }),

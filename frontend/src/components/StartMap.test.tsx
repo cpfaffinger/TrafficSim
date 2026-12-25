@@ -42,6 +42,17 @@ describe('StartMap', () => {
     expect(onPick).toHaveBeenCalledTimes(1);
   });
 
+  it('adds no corner under the zoom buttons while drawing', () => {
+    const onPick = vi.fn();
+    render(<StartMap ring={[]} onPick={onPick} />);
+    const button = screen.getByRole('button', { name: 'Zoom in' });
+    fireEvent.pointerDown(button, { pointerId: 1, clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 20, clientY: 20 });
+    fireEvent.click(button);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(sources().every((s) => s?.includes('/8/'))).toBe(true);
+  });
+
   it('pinch-zooms with two fingers and settles on a whole level, without adding corners (#160)', () => {
     const onPick = vi.fn();
     render(<StartMap ring={[]} onPick={onPick} />);

@@ -132,6 +132,7 @@ public sealed partial class BatchService(
 
     public BatchJob? Get(Guid id) => jobs.Get(id);
 
+    /// <summary>Executes a queued job; failures are recorded on the job, never thrown (they would stop the worker's host).</summary>
     public async Task RunAsync(Guid jobId, CancellationToken cancellationToken)
     {
         var job = jobs.Get(jobId);
@@ -164,7 +165,7 @@ public sealed partial class BatchService(
             jobs.Save(job);
             LogCompleted(job.Id, runIds.Count);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotFoundException or JsonException or BatchRunnerUnavailableException or IOException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogFailed(job.Id, ex.Message);
             jobs.Save(job with { Status = BatchStatus.Failed, Error = ex.Message, UpdatedAt = time.GetUtcNow() });

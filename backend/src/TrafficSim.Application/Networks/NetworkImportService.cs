@@ -30,7 +30,7 @@ public sealed class InvalidImportAreaException : Exception
 /// <summary>
 /// Network import use case (#29): an area is fetched from the best road network source, compiled into
 /// the lane graph and stored as an immutable baseline with its network package. Identical areas imported
-/// within <see cref="ReuseWindow"/> reuse the existing baseline (idempotency).
+/// with the same road selection within <see cref="ReuseWindow"/> reuse the existing baseline (idempotency).
 /// </summary>
 public sealed partial class NetworkImportService(
     RoadNetworkService sources,
@@ -103,14 +103,10 @@ public sealed partial class NetworkImportService(
         }
 
         var now = time.GetUtcNow();
-        // A recent import of the same area is reused only for the full network (stored imports do not
-        // record a road selection).
-        var existing = roads == RoadSelection.All
-            ? await baselines.FindRecentAsync(area, polygon, now - ReuseWindow, cancellationToken).ConfigureAwait(false)
-            : null;
+        var existing = await baselines.FindRecentAsync(area, polygon, roads, now - ReuseWindow, cancellationToken).ConfigureAwait(false);
         var job = existing is null
             ? new ImportJob(Guid.NewGuid(), area, ImportStatus.Queued, null, null, now, now, polygon, name, roads)
-            : new ImportJob(Guid.NewGuid(), area, ImportStatus.Completed, existing.Id, null, now, now, polygon, name);
+            : new ImportJob(Guid.NewGuid(), area, ImportStatus.Completed, existing.Id, null, now, now, polygon, name, roads);
         if (existing is not null && name is not null && existing.Name is null)
         {
             await baselines.RenameAsync(existing.Id, name, cancellationToken).ConfigureAwait(false);
@@ -156,14 +152,14 @@ public sealed partial class NetworkImportService(
             var (generated, summary) = ScenarioGenerator.Generate(package, pois, job.Shape.AreaSquareKilometers);
             var analysis = JsonSerializer.Serialize(summary, ScenarioService.JsonOptions);
 
-            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis);
+            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis, job.Roads);
             await baselines.SaveAsync(info, NetworkPackageWriter.SerializeGzip(package), OsmDataCodec.Encode(answer.Value), cancellationToken).ConfigureAwait(false);
             await CreateScenariosAsync(baselineId, generated, cancellationToken).ConfigureAwait(false);
 
             await jobs.SaveAsync(job with { Status = ImportStatus.Completed, BaselineId = baselineId, UpdatedAt = time.GetUtcNow() }, cancellationToken).ConfigureAwait(false);
             LogImported(job.Id, baselineId, package.Stats.Links, answer.Provider);
         }
-        catch (Exception ex) when (ex is NoProviderAvailableException or AreaTooLargeException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogFailed(job.Id, ex.Message);
             await jobs.SaveAsync(job with { Status = ImportStatus.Failed, Error = ex.Message, UpdatedAt = time.GetUtcNow() }, CancellationToken.None).ConfigureAwait(false);

@@ -41,6 +41,8 @@ public sealed class ScenarioService(INetworkBaselineStore baselines, IScenarioSt
 {
     public const int MaxChangesetOperations = 5000;
     public const int MaxBucketBytes = 32 * 1024 * 1024;
+    /// <summary>Run summaries carry KPIs per link and junction, so they grow with the network.</summary>
+    public const int MaxSummaryLength = 32 * 1024 * 1024;
     private const int CacheCapacity = 32;
 
     // Compiled packages are pure functions of (baseline, changeset): cache the most recent ones.
@@ -133,7 +135,7 @@ public sealed class ScenarioService(INetworkBaselineStore baselines, IScenarioSt
             ?? throw new NotFoundException($"baseline {baselineId} has no OSM data (imported before editing was available); import the area again");
         var result = ChangesetApplier.Apply(OsmDataCodec.Decode(osm), changeset);
         var terrain = await BaselineTerrainAsync(baselineId, cancellationToken).ConfigureAwait(false);
-        var network = NetworkCompiler.Compile(result.Data, info.Shape, new CompilerOptions { Terrain = terrain }, result.Overrides);
+        var network = NetworkCompiler.Compile(result.Data, info.Shape, new CompilerOptions { Terrain = terrain, Roads = info.Roads }, result.Overrides);
         var bytes = NetworkPackageWriter.SerializeGzip(NetworkPackageWriter.ToPackage(network, baselineId, info.Attribution));
 
         Cache[key] = (bytes, result.Issues, Interlocked.Increment(ref _tick));
@@ -159,7 +161,7 @@ public sealed class ScenarioService(INetworkBaselineStore baselines, IScenarioSt
             throw new ArgumentException("bucketFormat is required (max 64 characters)");
         }
 
-        var run = new SimulationRun(Guid.NewGuid(), scenarioId, seed, Math.Max(0, simulatedSeconds), ValidateJson(summaryJson) ?? "{}", bucketFormat, time.GetUtcNow());
+        var run = new SimulationRun(Guid.NewGuid(), scenarioId, seed, Math.Max(0, simulatedSeconds), ValidateJson(summaryJson, MaxSummaryLength) ?? "{}", bucketFormat, time.GetUtcNow());
         await runs.SaveAsync(run, buckets, cancellationToken).ConfigureAwait(false);
         return run;
     }
@@ -229,14 +231,14 @@ public sealed class ScenarioService(INetworkBaselineStore baselines, IScenarioSt
     private static double Duration(double? seconds) =>
         seconds is null ? 3600 : seconds is > 0 and <= 86_400 ? seconds.Value : throw new ArgumentException("duration must be within (0, 86400] seconds");
 
-    private static string? ValidateJson(string? json)
+    private static string? ValidateJson(string? json, int maxLength = 1_000_000)
     {
         if (json is null)
         {
             return null;
         }
 
-        if (json.Length > 1_000_000)
+        if (json.Length > maxLength)
         {
             throw new ArgumentException("JSON document too large");
         }

@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using TrafficSim.Api.Endpoints;
+using TrafficSim.Application.Scenarios;
 using TrafficSim.Domain.Editing;
 
 namespace TrafficSim.Api.Tests;
@@ -102,6 +106,19 @@ public class ScenarioApiTests : IClassFixture<TrafficSimApiFactory>
         var create = await client.PostAsJsonAsync(new Uri("/api/v1/scenarios", UriKind.Relative), new ScenarioRequest("Bad", baselineId, [.. bad], null, null, null), Json, Ct);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, create.StatusCode);
         Assert.Contains("way 999 not found", await create.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Run_uploads_may_exceed_the_default_request_limit()
+    {
+        // The heatmap history may have MaxBucketBytes, sent as base64 next to the summary; Kestrel stops at 30 MB by default.
+        using var client = _factory.CreateClient();
+        var endpoint = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .Single(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == "AddRun");
+
+        var limit = endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+
+        Assert.True(limit >= (ScenarioService.MaxBucketBytes / 3 * 4L) + ScenarioService.MaxSummaryLength, $"limit: {limit}");
     }
 
     [Theory]

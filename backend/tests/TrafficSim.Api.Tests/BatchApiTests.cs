@@ -14,11 +14,18 @@ public sealed class FakeBatchRunner : IBatchRunner
 {
     public bool IsAvailable { get; set; } = true;
 
+    public Exception? Failure { get; init; }
+
     public string? LastConfig { get; private set; }
 
     public Task<BatchRunnerResult> RunAsync(string packageJson, string configJson, IReadOnlyList<long> seeds, double durationSeconds, double warmupSeconds, CancellationToken cancellationToken)
     {
         LastConfig = configJson;
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+
         var runs = string.Join(',', seeds.Select(s =>
             "{\"seed\":" + s + ",\"checksum\":\"x\",\"summary\":{\"network\":{\"meanSpeed\":" + (8 + s) + "},\"links\":[]}}"));
         var json = "{\"formatVersion\":1,\"seeds\":[" + string.Join(',', seeds) + "],\"network\":{\"meanSpeed\":9.5},\"links\":[],\"runs\":[" + runs + "]}";
@@ -79,6 +86,25 @@ public class BatchApiTests : IClassFixture<TrafficSimApiFactory>
         Assert.Equal(3, runs!.Count);
         Assert.All(runs, r => Assert.Equal("lane-cells-v1", r.BucketFormat));
         Assert.Equal([1, 2], await client.GetByteArrayAsync(new Uri($"/api/v1/runs/{runs.Single(r => r.Seed == 2).Id}/buckets", UriKind.Relative), Ct));
+    }
+
+    [Fact]
+    public async Task Unexpected_runner_failures_fail_the_job_and_the_server_lives_on()
+    {
+        // E.g. a runner binary without execute permission: Process.Start throws a Win32Exception.
+        using var client = Client(new FakeBatchRunner { Failure = new System.ComponentModel.Win32Exception("Permission denied") });
+        var scenarioId = await ScenarioAsync(client);
+
+        var response = await client.PostAsJsonAsync(new Uri($"/api/v1/scenarios/{scenarioId}/batch", UriKind.Relative), new BatchRequest(1, 600, 60), Ct);
+        var job = (await response.Content.ReadFromJsonAsync<BatchJobDto>(Ct))!;
+        for (var i = 0; i < 100 && job.Status is "queued" or "running"; i++)
+        {
+            await Task.Delay(50, Ct);
+            job = (await client.GetFromJsonAsync<BatchJobDto>(new Uri($"/api/v1/batches/{job.JobId}", UriKind.Relative), Ct))!;
+        }
+
+        Assert.Equal("failed", job.Status);
+        Assert.Contains("Permission denied", job.Error, StringComparison.Ordinal);
     }
 
     [Fact]

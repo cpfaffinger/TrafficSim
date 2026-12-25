@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using NetTopologySuite.Geometries;
+using TrafficSim.Domain.Network.Compilation;
 
 namespace TrafficSim.Infrastructure.Persistence;
 
@@ -31,6 +32,9 @@ public sealed class NetworkBaselineEntity
 
     /// <summary>Data basis of the generated scenarios (ActivitySummary JSON, #115).</summary>
     public string? Analysis { get; set; }
+
+    /// <summary>Road classes the import kept (#131); edits are compiled with the same selection.</summary>
+    public RoadSelection Roads { get; set; }
 
     public DateTimeOffset? OsmTimestamp { get; set; }
 
@@ -65,5 +69,6 @@ internal sealed class NetworkBaselineConfiguration : IEntityTypeConfiguration<Ne
         builder.Property(b => b.Source).HasMaxLength(64);
         builder.Property(b => b.Name).HasMaxLength(120);
         builder.Property(b => b.Analysis).HasColumnType("jsonb");
+        builder.Property(b => b.Roads).HasConversion<string>().HasMaxLength(16).HasDefaultValue(RoadSelection.All);
     }
 }

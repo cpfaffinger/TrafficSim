@@ -2,7 +2,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TrafficSim.Application.Networks;
 using TrafficSim.Application.Providers;
 using TrafficSim.Application.RoadSources;
+using TrafficSim.Application.Scenarios;
+using TrafficSim.Domain.Editing;
 using TrafficSim.Domain.Geo;
+using TrafficSim.Domain.Network.Compilation;
 using TrafficSim.Domain.Osm;
 
 namespace TrafficSim.Application.Tests.Networks;
@@ -94,6 +97,84 @@ public class NetworkImportServiceTests
         Assert.Equal(ImportStatus.Failed, failed!.Status);
         Assert.Contains("failed", failed.Error, StringComparison.Ordinal);
         await service.RunAsync(Guid.NewGuid(), Ct); // unknown job: ignored
+    }
+
+    [Fact]
+    public async Task Unexpected_failures_are_recorded_and_never_thrown()
+    {
+        // The import worker is a hosted service: an exception that escapes stops the whole server.
+        var (service, _, _, _) = Create(() => throw new IOException("disk full"));
+
+        var job = await service.StartAsync(Area, Ct);
+        await service.RunAsync(job.Id, Ct);
+
+        var failed = await service.GetJobAsync(job.Id, Ct);
+        Assert.Equal(ImportStatus.Failed, failed!.Status);
+        Assert.Equal("disk full", failed.Error);
+    }
+
+    /// <summary>A motorway and a residential street that do not touch.</summary>
+    private static OsmDataSet MotorwayAndStreet()
+    {
+        var c = Area.Center;
+        return new OsmDataSet(
+            [
+                new OsmNode(1, new GeoPoint(c.Latitude, c.Longitude - 0.002)), new OsmNode(2, new GeoPoint(c.Latitude, c.Longitude + 0.002)),
+                new OsmNode(3, new GeoPoint(c.Latitude + 0.001, c.Longitude - 0.002)), new OsmNode(4, new GeoPoint(c.Latitude + 0.001, c.Longitude + 0.002)),
+            ],
+            [
+                new OsmWay(10, [1, 2], OsmTags.Of(("highway", "motorway"), ("oneway", "yes"))),
+                new OsmWay(20, [3, 4], OsmTags.Of(("highway", "residential"))),
+            ]);
+    }
+
+    private static async Task<Guid> ImportAsync(NetworkImportService service, RoadSelection roads)
+    {
+        var job = await service.StartAsync(GeoPolygon.FromBoundingBox(Area), null, roads, Ct);
+        await service.RunAsync(job.Id, Ct);
+        var done = await service.GetJobAsync(job.Id, Ct);
+        Assert.Equal(ImportStatus.Completed, done!.Status);
+        return done.BaselineId!.Value;
+    }
+
+    private static IEnumerable<long?> Ways(byte[] gzipPackage) =>
+        NetworkPackageWriter.DeserializeGzip(gzipPackage).Links.Select(l => l.OsmWayId).Distinct().Order();
+
+    [Fact]
+    public async Task A_filtered_import_is_not_reused_for_the_full_network()
+    {
+        var (service, source, store, _) = Create(MotorwayAndStreet);
+        var motorways = await ImportAsync(service, RoadSelection.Motorways);
+
+        var all = await ImportAsync(service, RoadSelection.All);
+
+        Assert.NotEqual(motorways, all);
+        Assert.Equal([10, 20], Ways((await store.GetPackageAsync(all, Ct))!));
+        Assert.Equal(2, source.Calls);
+        // The same selection is reused.
+        Assert.Equal(motorways, await ImportAsync(service, RoadSelection.Motorways));
+        Assert.Equal(all, await ImportAsync(service, RoadSelection.All));
+        Assert.Equal(2, source.Calls);
+    }
+
+    [Fact]
+    public async Task Edits_keep_the_road_selection_of_the_import_and_never_drop_edited_roads()
+    {
+        var (service, _, store, _) = Create(MotorwayAndStreet);
+        var id = await ImportAsync(service, RoadSelection.Motorways);
+        var scenarios = new ScenarioService(store, new InMemoryScenarioStore(), new InMemoryRunStore(), TimeProvider.System);
+
+        var speed = await scenarios.CompileAsync(id, [new SetWayTags(10, null, null, new Dictionary<string, string?> { ["maxspeed"] = "80" })], Ct);
+        Assert.Equal([10], Ways(speed.GzipPackage));
+
+        // A new road and a reclassified one are the user's own edits: they stay although their class was not imported.
+        var c = Area.Center;
+        var added = await scenarios.CompileAsync(id,
+            [
+                new SetWayTags(10, null, null, new Dictionary<string, string?> { ["highway"] = "secondary" }),
+                new AddWay(-1, [new WayNode(2), new WayNode(-2, c.Latitude - 0.002, c.Longitude + 0.002)], new Dictionary<string, string> { ["highway"] = "residential" }),
+            ], Ct);
+        Assert.Equal([-1, 10], Ways(added.GzipPackage));
     }
 
     [Fact]

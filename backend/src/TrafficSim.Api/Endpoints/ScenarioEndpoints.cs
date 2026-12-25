@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
 using TrafficSim.Application.Scenarios;
 using TrafficSim.Domain.Editing;
 
@@ -36,6 +37,9 @@ public sealed record EditIssueDto(int OperationIndex, string Operation, string M
 
 internal static class ScenarioEndpoints
 {
+    /// <summary>Largest run upload: the heatmap history as base64 plus the summary (Kestrel stops at 30 MB by default).</summary>
+    private const long MaxRunRequestBytes = (ScenarioService.MaxBucketBytes / 3 * 4L) + ScenarioService.MaxSummaryLength + (1024 * 1024);
+
     public const string IssuesHeader = "X-TrafficSim-Edit-Issues";
 
     public static RouteGroupBuilder MapScenarioEndpoints(this RouteGroupBuilder group)
@@ -48,7 +52,7 @@ internal static class ScenarioEndpoints
         group.MapPost("/scenarios/{id:guid}/clone", CloneAsync).WithName("CloneScenario");
         group.MapGet("/scenarios/{id:guid}/package", PackageAsync).WithName("GetScenarioPackage");
         group.MapPost("/networks/{id:guid}/preview", PreviewAsync).WithName("PreviewChangeset");
-        group.MapPost("/scenarios/{id:guid}/runs", AddRunAsync).WithName("AddRun");
+        group.MapPost("/scenarios/{id:guid}/runs", AddRunAsync).WithName("AddRun").WithMetadata(new RequestSizeLimitAttribute(MaxRunRequestBytes));
         group.MapGet("/scenarios/{id:guid}/runs", ListRunsAsync).WithName("ListRuns");
         group.MapGet("/runs/{id:guid}", GetRunAsync).WithName("GetRun");
         group.MapGet("/runs/{id:guid}/buckets", GetRunBucketsAsync).WithName("GetRunBuckets");

@@ -73,4 +73,19 @@ public class ScenarioServiceTests
         Assert.NotNull(new NotFoundException().Message);
         Assert.Equal("m", new NotFoundException("m", new InvalidOperationException()).Message);
     }
+
+    [Fact]
+    public async Task Run_summaries_of_large_networks_are_stored()
+    {
+        // The summary holds about 350 bytes per link: 1 MB would end at some 3000 links.
+        var (service, baselineId, _) = await CreateAsync();
+        var s = await service.CreateAsync("large", baselineId, null, null, null, null, Ct);
+        var links = string.Join(',', Enumerable.Range(0, 10_000).Select(i => $$"""{"id":"l{{i}}","note":"{{new string('x', 330)}}"}"""));
+        var summary = $$"""{"links":[{{links}}]}""";
+
+        var run = await service.AddRunAsync(s.Id, 1, 60, summary, "lane-cells-v1", [], Ct);
+
+        Assert.Equal(summary, (await service.GetRunAsync(run.Id, Ct)).SummaryJson);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.AddRunAsync(s.Id, 1, 60, new string(' ', ScenarioService.MaxSummaryLength + 1), "lane-cells-v1", [], Ct));
+    }
 }

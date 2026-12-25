@@ -96,6 +96,14 @@ namespace TrafficSim.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("polygon_ring");
 
+                    b.Property<string>("Roads")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("All")
+                        .HasColumnName("roads");
+
                     b.Property<int>("Signals")
                         .HasColumnType("integer")
                         .HasColumnName("signals");

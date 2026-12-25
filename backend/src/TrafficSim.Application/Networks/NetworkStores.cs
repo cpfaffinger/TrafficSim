@@ -13,7 +13,8 @@ public sealed record NetworkBaselineInfo(
     IReadOnlyList<string> Attribution,
     GeoPolygon? Polygon = null,
     string? Name = null,
-    string? AnalysisJson = null)
+    string? AnalysisJson = null,
+    TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All)
 {
     /// <summary>The import area as a polygon (the bounds for rectangular imports).</summary>
     public GeoPolygon Shape => Polygon ?? GeoPolygon.FromBoundingBox(Area);
@@ -33,8 +34,8 @@ public interface INetworkBaselineStore
 
     Task<IReadOnlyList<NetworkBaselineInfo>> ListAsync(int limit, CancellationToken cancellationToken);
 
-    /// <summary>The newest baseline with exactly this area (and polygon, if any) created after <paramref name="since"/>.</summary>
-    Task<NetworkBaselineInfo?> FindRecentAsync(BoundingBox area, GeoPolygon? polygon, DateTimeOffset since, CancellationToken cancellationToken);
+    /// <summary>The newest baseline with exactly this area (and polygon, if any) and road selection created after <paramref name="since"/>.</summary>
+    Task<NetworkBaselineInfo?> FindRecentAsync(BoundingBox area, GeoPolygon? polygon, TrafficSim.Domain.Network.Compilation.RoadSelection roads, DateTimeOffset since, CancellationToken cancellationToken);
 
     /// <summary>Renames a baseline; false when it does not exist.</summary>
     Task<bool> RenameAsync(Guid id, string name, CancellationToken cancellationToken);

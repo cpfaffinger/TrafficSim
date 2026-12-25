@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TrafficSim.Application.Networks;
 using TrafficSim.Domain.Geo;
+using TrafficSim.Domain.Network.Compilation;
 using TrafficSim.Infrastructure.Persistence;
 
 namespace TrafficSim.Infrastructure.Tests;
@@ -35,15 +36,27 @@ public class EfNetworkBaselineStoreTests(PostGisFixture db)
         Assert.Equal([9, 9], await store.GetOsmDataAsync(info.Id, Ct));
         Assert.Null(await store.GetAsync(Guid.NewGuid(), Ct));
         Assert.Contains(await store.ListAsync(10, Ct), i => i.Id == info.Id);
-        Assert.Equal(info.Id, (await store.FindRecentAsync(area, null, now.AddMinutes(-1), Ct))?.Id);
-        Assert.Null(await store.FindRecentAsync(area, null, now.AddMinutes(1), Ct));
-        Assert.Null(await store.FindRecentAsync(new BoundingBox(-40, -40, -39, -39), null, now.AddDays(-1), Ct));
+        Assert.Equal(info.Id, (await store.FindRecentAsync(area, null, RoadSelection.All, now.AddMinutes(-1), Ct))?.Id);
+        Assert.Null(await store.FindRecentAsync(area, null, RoadSelection.Major, now.AddMinutes(-1), Ct));
+        Assert.Null(await store.FindRecentAsync(area, null, RoadSelection.All, now.AddMinutes(1), Ct));
+        Assert.Null(await store.FindRecentAsync(new BoundingBox(-40, -40, -39, -39), null, RoadSelection.All, now.AddDays(-1), Ct));
 
         Assert.True(await store.RenameAsync(info.Id, "Named", Ct));
         Assert.Equal("Named", (await store.GetAsync(info.Id, Ct))!.Name);
         Assert.False(await store.RenameAsync(Guid.NewGuid(), "x", Ct));
         Assert.True(await store.DeleteAsync(info.Id, Ct));
         Assert.False(await store.DeleteAsync(info.Id, Ct));
+
+        var filtered = info with { Id = Guid.NewGuid(), Roads = RoadSelection.Motorways };
+        await using (var context = db.CreateContext())
+        {
+            await new EfNetworkBaselineStore(context).SaveAsync(filtered, package, null, Ct);
+        }
+
+        Assert.Equal(RoadSelection.Motorways, (await store.GetAsync(filtered.Id, Ct))!.Roads);
+        Assert.Null(await store.FindRecentAsync(area, null, RoadSelection.All, now.AddMinutes(-1), Ct));
+        Assert.Equal(filtered.Id, (await store.FindRecentAsync(area, null, RoadSelection.Motorways, now.AddMinutes(-1), Ct))?.Id);
+        Assert.True(await store.DeleteAsync(filtered.Id, Ct));
 
         var polygon = EfNetworkBaselineStore.ToPolygon(area);
         Assert.Equal(4326, polygon.SRID);

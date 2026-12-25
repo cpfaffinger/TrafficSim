@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 using TrafficSim.Application.Networks;
 using TrafficSim.Domain.Geo;
+using TrafficSim.Domain.Network.Compilation;
 
 namespace TrafficSim.Infrastructure.Persistence;
 
@@ -27,6 +28,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
             Source = info.Source,
             Name = info.Name,
             Analysis = info.AnalysisJson,
+            Roads = info.Roads,
             OsmTimestamp = info.OsmTimestamp,
             Nodes = info.Stats.Nodes,
             Links = info.Stats.Links,
@@ -66,13 +68,13 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         return rows.Select(ToInfo).ToList();
     }
 
-    public async Task<NetworkBaselineInfo?> FindRecentAsync(BoundingBox area, GeoPolygon? polygon, DateTimeOffset since, CancellationToken cancellationToken)
+    public async Task<NetworkBaselineInfo?> FindRecentAsync(BoundingBox area, GeoPolygon? polygon, RoadSelection roads, DateTimeOffset since, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(area);
         var ring = polygon?.ToString();
         var entity = await Infos()
             .Where(b => b.South == area.South && b.West == area.West && b.North == area.North && b.East == area.East
-                        && b.PolygonRing == ring && b.CreatedAt >= since)
+                        && b.PolygonRing == ring && b.Roads == roads && b.CreatedAt >= since)
             .OrderByDescending(b => b.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -106,6 +108,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         Source = b.Source,
         Name = b.Name,
         Analysis = b.Analysis,
+        Roads = b.Roads,
         OsmTimestamp = b.OsmTimestamp,
         Nodes = b.Nodes,
         Links = b.Links,
@@ -126,5 +129,6 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         e.Attribution,
         e.PolygonRing is null ? null : GeoPolygon.Parse(e.PolygonRing),
         e.Name,
-        e.Analysis);
+        e.Analysis,
+        e.Roads);
 }

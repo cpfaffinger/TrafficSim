@@ -497,7 +497,7 @@ impl Simulation {
                     .values()
                     .filter(|b| b.line == li as u32)
                     .count() as u64;
-                let mean = (s.headway_n > 0).then(|| s.headway_sum / s.headway_n as f64);
+                let mean = (s.headway_n > 0).then_some(s.headway_sum / s.headway_n as f64);
                 let cv = mean.filter(|_| s.headway_n > 1).map(|m| {
                     let var = (s.headway_sq / s.headway_n as f64 - m * m).max(0.0);
                     var.sqrt() / m.max(1e-9)
@@ -510,11 +510,11 @@ impl Simulation {
                     completed: s.completed,
                     active,
                     waiting_to_depart: l.queue.len() as u64,
-                    mean_travel_time: (s.completed > 0).then(|| s.travel_time_sum / s.completed as f64),
+                    mean_travel_time: (s.completed > 0).then_some(s.travel_time_sum / s.completed as f64),
                     stops: line.stops.len() as u32,
                     stops_served: s.served,
                     stops_missed: s.missed,
-                    mean_dwell: (s.served > 0).then(|| s.dwell_sum / s.served as f64),
+                    mean_dwell: (s.served > 0).then_some(s.dwell_sum / s.served as f64),
                     observed_headway: mean,
                     headway_cv: cv,
                 }

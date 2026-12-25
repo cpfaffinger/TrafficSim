@@ -891,7 +891,7 @@ impl Simulation {
             served: stats.served,
             waiting: stats.waiting,
             crossing: stats.crossing,
-            mean_delay: (stats.served > 0).then(|| delay / stats.served as f64),
+            mean_delay: (stats.served > 0).then_some(delay / stats.served as f64),
             vehicle_stops: p.vehicle_stops,
             vehicle_delay_hours: p.vehicle_delay / 3600.0,
             signal_phases: p.controllers.iter().map(|c| c.phases).sum(),
@@ -904,7 +904,7 @@ impl Simulation {
                     kind: kind_name(info.kind).into(),
                     arrived: s.arrived,
                     served: s.served,
-                    mean_delay: (s.served > 0).then(|| s.delay / s.served as f64),
+                    mean_delay: (s.served > 0).then_some(s.delay / s.served as f64),
                     max_waiting: s.max_waiting,
                 })
                 .collect(),

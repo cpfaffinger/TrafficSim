@@ -398,7 +398,7 @@ impl Simulation {
         let m = &self.vehicles[j as usize];
         let wants_left = m.next_conn == NONE && self.has_next_link(m);
         (wants_left && m.pos <= s + ahead && len_r - m.pos <= self.config.merging.cooperation_distance)
-            .then(|| (j, m.pos * len / len_r))
+            .then_some((j, m.pos * len / len_r))
     }
 
     /// Nearest vehicle about to enter `lane` from an incoming connector (or from the lane before

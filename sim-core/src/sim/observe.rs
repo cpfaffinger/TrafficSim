@@ -179,7 +179,7 @@ fn snake(name: String) -> String {
 }
 
 fn per_vehicle(total: f64, count: u64) -> Option<f64> {
-    (count > 0).then(|| total / count as f64)
+    (count > 0).then_some(total / count as f64)
 }
 
 impl Simulation {
@@ -592,7 +592,7 @@ impl Simulation {
             .enumerate()
             .map(|(l, t)| {
                 let info = &net.links[l];
-                let mean_speed = (t.veh_s > 0.0).then(|| t.dist / t.veh_s);
+                let mean_speed = (t.veh_s > 0.0).then_some(t.dist / t.veh_s);
                 LinkMetrics {
                     id: info.id.clone(),
                     length: info.length,

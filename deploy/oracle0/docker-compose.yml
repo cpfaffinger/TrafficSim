@@ -1,0 +1,56 @@
+# TrafficSim on oracle0 (arm64), run by docker-compose@trafficsim. See deploy/oracle0/README.md.
+name: trafficsim
+
+services:
+  app:
+    image: trafficsim-app:latest
+    container_name: trafficsim-app
+    build:
+      context: .
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-dev}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRAFFICSIM_HTTP_PORT:?set TRAFFICSIM_HTTP_PORT in .env}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__TrafficSim: "Host=db;Port=5432;Database=${POSTGRES_DB:-trafficsim};Username=${POSTGRES_USER:-trafficsim};Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      Providers__Contact: ${TRAFFICSIM_CONTACT:-https://github.com/cpfaffinger/TrafficSim}
+      Providers__Photon__BaseUrl: ${PHOTON_BASE_URL:-https://photon.komoot.io/}
+      Providers__Cache__Directory: /data/cache
+      Providers__Geofabrik__Directory: /data/osm
+      Providers__TerrainTiles__Enabled: ${TERRAIN_TILES_ENABLED:-true}
+    volumes:
+      - ./data/cache:/data/cache
+      - ./data/osm:/data/osm
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  db:
+    image: trafficsim-db:17
+    container_name: trafficsim-db
+    build:
+      context: deploy/oracle0
+      dockerfile: db.Dockerfile
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-trafficsim}
+      POSTGRES_USER: ${POSTGRES_USER:-trafficsim}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    shm_size: 256mb
+    deploy:
+      resources:
+        limits:
+          memory: 1g

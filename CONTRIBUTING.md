@@ -9,9 +9,8 @@ TrafficSim uses **trunk-based development**:
 2. Work in small, self-contained commits directly on `main` (or a short-lived branch + PR for
    larger or risky changes). Reference issues: `Refs #12`, `Closes #12`.
 3. Push early. CI runs only the affected parts (path filters) and usually finishes in minutes.
-4. Green commits on `main` are deployed automatically to
-   <https://stagecompose00.pulseone.dev> within about a minute after CI (pull-based CD, see
-   [`deploy/staging`](deploy/staging/README.md)).
+4. There is one installation, production and development at once, rolling from `main`. Green commits
+   are rolled out by hand (see [`deploy/oracle0`](deploy/oracle0/README.md)); there is no staging.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
 `feat(sim-core): …`, `fix(backend): …`, `docs: …`, `chore(ci): …`, `test(frontend): …`.

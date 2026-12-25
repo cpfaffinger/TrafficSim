@@ -37,8 +37,8 @@ jobs:
         with:
           fetch-depth: 0
       # On main, diff against the last commit with green CI (not the direct predecessor): changes of a
-      # failed commit are re-tested by every following push until CI is green again. Staging CD only
-      # checks the head commit, so this keeps untested code from being deployed.
+      # failed commit are re-tested by every following push until CI is green again, so a green
+      # head commit means that everything on main is tested and may be rolled out.
       - name: Determine diff base
         id: base
         if: github.event_name != 'pull_request'

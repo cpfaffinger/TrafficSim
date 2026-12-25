@@ -43,6 +43,6 @@ Constraints are non-negotiable unless changed through a new ADR. Each links to i
 
 | ID | Constraint | Source |
 |----|-----------|--------|
-| C-40 | Staging runs on `srv-dev1` (4 CPU / 8 GB, shared with other stages) under `/opt/trafficsim`, managed by `trafficsim.service` (systemd), reverse-proxied by host nginx as `stagecompose00.pulseone.dev`. | [ADR-0012](adr/0012-docker-compose-deployment.md) |
-| C-41 | Staging resource budget: app + DB ≤ 3 GB RAM in normal operation; heavy imports are bounded by area limits. | — |
+| C-40 | One installation, production and development at once (rolling, no staging): on `oracle0` (arm64, 2 CPU / 12 GB, shared with other projects) under `/etc/docker/compose/trafficsim`, managed by `docker-compose@trafficsim` (systemd), reverse-proxied by host nginx as `trafficsim.gleesh.net`. | [ADR-0012](adr/0012-docker-compose-deployment.md) |
+| C-41 | Resource budget on the shared host: app + DB ≤ 3 GB RAM in normal operation; heavy imports are bounded by area limits. | — |
 | C-42 | The app binds to `127.0.0.1` on shared hosts; public exposure only through the reverse proxy. | [ADR-0012](adr/0012-docker-compose-deployment.md) |

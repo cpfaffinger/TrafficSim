@@ -10,7 +10,8 @@ Read first: [docs/concept.md](docs/concept.md), [docs/constraints.md](docs/const
 | `backend/` | .NET 10 modular monolith: `Domain` (pure) ← `Application` (ports, use cases) ← `Providers` (ACLs) / `Infrastructure` (PostGIS) ← `Api` (composition root) |
 | `sim-core/` | Rust crate, compiled natively for tests and to WASM for the browser worker |
 | `frontend/` | Vite + React UI shell, Three.js scene (`src/scene`, imperative), sim worker (`src/sim`) |
-| `deploy/staging/` | systemd units, nginx vhost, pull-based CD scripts for srv-dev1 |
+| `deploy/oracle0/` | Compose project, nginx vhost and rollout steps of the only installation |
+| `deploy/staging/` | retired: scripts of the former staging host, no longer installed anywhere |
 | `docs/` | concept, constraints, roadmap, ADRs |
 
 ## Commands
@@ -22,7 +23,10 @@ Read first: [docs/concept.md](docs/concept.md), [docs/constraints.md](docs/const
 ## Conventions
 
 - English everywhere. Conventional Commits. Small commits pushed to `main`, referencing issues
-  (`Closes #n`); every green commit auto-deploys to staging.
+  (`Closes #n`); a push deploys nothing by itself.
+- There is one installation, `trafficsim.gleesh.net` on oracle0: production and development at once,
+  rolling from `main`. No staging. Roll out green commits as in [deploy/oracle0](deploy/oracle0/README.md)
+  and treat its data as production data.
 - TDD for logic; no real network calls in tests; fixtures under `tests/**/Fixtures`.
 - Provider DTOs stay `internal` inside their adapter; map to canonical domain types.
 - The sim core has no I/O, no wall clock, no global RNG; determinism per seed is tested.

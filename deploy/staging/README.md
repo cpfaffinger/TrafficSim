@@ -1,5 +1,7 @@
 # Staging deployment (srv-dev1 → stagecompose00.pulseone.dev)
 
+> **Retired.** This staging no longer exists; the only installation is [oracle0](../oracle0/README.md).
+
 Continuous deployment is **pull-based** (ADR-0012, ADR-0015): no SSH keys or secrets live in
 GitHub. A systemd timer on the host polls `main` every minute; when the head commit's CI checks
 are green it builds the image on the host and restarts the stack.

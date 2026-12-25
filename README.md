@@ -8,7 +8,6 @@ congestion, queue and speed **heatmaps**.
 > Status: phases 0–3 done (providers, OSM compiler, 3D viewer); simulation on real networks,
 > editor and scenarios in progress. See the [roadmap](docs/roadmap.md) and the
 > [milestones](https://github.com/cpfaffinger/TrafficSim/milestones).
-> Staging: <https://stagecompose00.pulseone.dev>
 
 ## Features
 

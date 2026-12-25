@@ -3,6 +3,11 @@
 - Status: Accepted
 - Date: 2026-11-14
 
+> **Update 2026-12-25:** the staging host and its pull-based deployment no longer exist. The only
+> installation is `trafficsim.gleesh.net` on oracle0, production and development at once, rolled out by
+> hand ([deploy/oracle0](../../deploy/oracle0/README.md)). The deployment part below is history; the CI
+> part applies.
+
 ## Context
 
 The repository is public. Standard GitHub-hosted runners are free for public repositories; larger

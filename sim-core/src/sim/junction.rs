@@ -35,6 +35,7 @@
 //! So two vehicles are never inside the two zones of a crossing at the same time, and vehicles
 //! inside a merge never overlap towards the common end.
 
+use super::pedestrians::cause;
 use super::{EntryEvent, STOP_LINE_MARGIN, Simulation};
 use crate::network::NONE;
 use crate::package::{Priority, Turn};
@@ -138,7 +139,11 @@ impl Simulation {
             let info = &self.net.connectors[c as usize];
             let signalised = info.priority == Priority::Signal;
             let v = &self.vehicles[i];
-            if info.priority == Priority::Stop && !v.stop_done && v.speed < 0.3 && d < 4.0 {
+            // At the line, as far back as its standstill distance keeps it, or held before the
+            // crosswalk of that line (last step's hold).
+            let at_line = d < 4.0_f64.max(v.params.minimum_gap + STOP_LINE_MARGIN + 1.0)
+                || v.ped_cause == cause::STOP_LINE;
+            if info.priority == Priority::Stop && !v.stop_done && v.speed < 0.3 && at_line {
                 self.vehicles[i].stop_done = true;
             }
             let forced = !signalised && self.vehicles[i].wait > max_wait;
@@ -209,6 +214,10 @@ impl Simulation {
         let v = &self.vehicles[i];
         let c = v.next_conn;
         if c == NONE || v.claimed == c || v.rank != 0 || !self.net.connectors[c as usize].needs_decision {
+            return None;
+        }
+        // A bus decides after its last stop on the link: a claim would last the whole dwell.
+        if self.transit_stop_ahead(i) {
             return None;
         }
         let net = &self.net;

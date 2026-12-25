@@ -104,6 +104,42 @@ fn dispatches_buses_at_the_headway_with_a_seeded_phase() {
     assert!(m.completed >= 3 && m.mean_travel_time.is_some());
 }
 
+/// A bus decides about the junction after its stop: a claim taken before would block the others for
+/// the whole dwell and let the bus enter on red afterwards.
+#[test]
+fn a_dwelling_bus_has_not_claimed_the_junction_behind_its_stop() {
+    let mut b = crate::synth::t_junction(crate::package::Priority::Minor);
+    let end = b.network().links.iter().find(|l| l.id == "sj").unwrap().length;
+    b.package.transit_lines.push(TransitLineDto {
+        id: "t0".into(),
+        line_ref: None,
+        name: None,
+        headway: Some(600.0),
+        links: vec!["sj".into(), "je".into()],
+        stops: vec![TransitStopDto {
+            id: "s0".into(),
+            name: None,
+            link: "sj".into(),
+            pos: end - 10.0,
+            bay: false,
+        }],
+    });
+    let mut s = sim_on(b.network(), config(20.0, 0.0), 3);
+    let mut dwelled = 0;
+    for _ in 0..8000 {
+        s.step();
+        if let Some(bus) = dwelling_bus(&s) {
+            assert_eq!(bus.claimed, NONE, "t={}", s.time());
+            dwelled += 1;
+        }
+    }
+    assert!(dwelled > 0);
+    assert!(
+        s.transit_metrics()[0].completed >= 1,
+        "the bus goes on after the dwell"
+    );
+}
+
 #[test]
 fn bus_stops_at_the_stop_position_and_dwells_for_the_configured_time() {
     let net = line_builder(1, &[("up", 150.0, false), ("down", 120.0, false)], 600.0).network();
@@ -325,6 +361,12 @@ fn headway_overrides_factor_and_validation() {
     assert_eq!(headway(r#"{"transit": {"headways": {"t0": 90}}}"#), Some(90.0));
     assert_eq!(headway(r#"{"transit": {"headways": {"t0": 0}}}"#), None);
     assert_eq!(headway(r#"{"transit": {"enabled": false}}"#), None);
+    // Only buses serve stops: another class would drive through and count as a finished trip.
+    assert!(
+        with(r#"{"transit": {"vehicleType": "van"}}"#)
+            .unwrap_err()
+            .contains("vehicleType")
+    );
     let mut no_osm = line_builder(1, &[], 300.0);
     no_osm.package.transit_lines[0].headway = None;
     let s = Simulation::new(

@@ -23,6 +23,8 @@ pub const WAVE_SPEED_RANGE: (f64, f64) = (-30.0 / 3.6, -5.0 / 3.6);
 pub const WAVE_CONFIRMATIONS: u32 = 3;
 /// At most this many events of each kind are stored (all are counted).
 pub const MAX_EVENTS: usize = 10_000;
+/// Index of an ongoing event that was counted but not stored ([`MAX_EVENTS`] reached).
+pub(crate) const UNSTORED: u32 = NONE - 1;
 /// At most this many length samples are stored per tailback.
 pub const MAX_TAILBACK_SAMPLES: usize = 720;
 
@@ -118,7 +120,7 @@ pub struct Phenomena {
     pub waves: Vec<Wave>,
     pub tailback_count: u64,
     pub wave_count: u64,
-    /// Active tailback per lane (index into `tailbacks`, [`NONE`] = none).
+    /// Active tailback per lane (index into `tailbacks`, [`NONE`] = none, [`UNSTORED`]).
     pub(crate) active_tailback: Vec<u32>,
     pub(crate) candidates: Vec<WaveCandidate>,
 }
@@ -185,6 +187,14 @@ impl Metrics {
             baseline: None,
             queue_scratch: vec![(0.0, 0); net.links.len()],
         })
+    }
+
+    /// A lane entered and left within one step: [`Self::observe`] sees only the first and the last
+    /// segment of the step.
+    pub fn passed(&mut self, lane: u32) {
+        let layout = &self.layout;
+        self.acc
+            .cross(layout.first_cell(lane), layout.last_cell(lane) + 1);
     }
 
     /// One vehicle-step: boundary crossings between the old and the new position and the

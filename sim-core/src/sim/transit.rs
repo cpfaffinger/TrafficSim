@@ -40,7 +40,7 @@ const MIN_STOP_POS: f64 = 20.0;
 const BAY_OFFSET: f64 = 3.0;
 const BAY_LATERAL_SPEED: f64 = 1.5;
 /// RNG stream base of the lines.
-const STREAM: u64 = 0x6000_0000;
+const STREAM: u64 = 0x7000_0000;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 struct LineStats {
@@ -198,6 +198,12 @@ impl Simulation {
             .index(&cfg.vehicle_type)
             .ok_or_else(|| format!("unknown transit.vehicleType '{}'", cfg.vehicle_type))?;
         let mut params = self.fleet.catalogue.get(ty).params();
+        if params.class != VehicleClass::Bus {
+            return Err(format!(
+                "transit.vehicleType '{}' is not of class bus",
+                cfg.vehicle_type
+            ));
+        }
         params.vehicle_type = ty;
         params.reaction_time = VehicleParams::for_class(VehicleClass::Bus).reaction_time;
         self.transit.params = Some(params);
@@ -307,6 +313,17 @@ impl Simulation {
         self.net.transit[l.line as usize]
             .stops
             .get(bus.next_stop as usize)
+    }
+
+    /// Whether vehicle `i` is a bus with a stop still ahead on its link (on a connector: the link
+    /// being entered).
+    pub(super) fn transit_stop_ahead(&self, i: usize) -> bool {
+        let v = &self.vehicles[i];
+        let Some(stop) = self.transit.bus(v).and_then(|bus| self.next_stop(v, bus)) else {
+            return false;
+        };
+        stop.route_pos == v.route_pos
+            && (!self.net.is_lane(v.seg) || v.pos <= stop_on_lane(&self.net, stop, v.seg) + STOP_TOLERANCE)
     }
 
     /// Standing obstacle at the next stop of a bus (on its current or the next link).

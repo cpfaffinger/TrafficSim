@@ -189,7 +189,7 @@ catch typos).
     "headways": { "t0": 300 },        // s per line id, overrides the package; 0 = line out of service
     "dwellTime": 15,                  // s base dwell per stop
     "dwellTimeRandom": 10,            // s, plus uniform [0, dwellTimeRandom) from the line's stream
-    "vehicleType": "bus"              // catalogue type of the buses
+    "vehicleType": "bus"              // catalogue type of the buses (class bus)
   },
 
   // ---- Routing (#55) and metrics (#57, #58, #62)

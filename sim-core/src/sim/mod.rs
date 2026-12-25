@@ -1046,6 +1046,11 @@ impl Simulation {
                         let c = v.next_conn;
                         let route = &routes[v.route as usize];
                         if c == NONE {
+                            if v.seg != old.0
+                                && let Some(m) = &mut metrics
+                            {
+                                m.passed(v.seg);
+                            }
                             if v.route_pos as usize + 1 >= route.len() && !v.lost {
                                 counters.arrived += 1;
                                 counters.travel_time_sum += arrival_time - v.depart;
@@ -1073,6 +1078,9 @@ impl Simulation {
                             mv.count += 1;
                             mv.wait += v.link_wait;
                             mv.delay += v.link_delay;
+                            if v.seg != old.0 {
+                                m.passed(v.seg);
+                            }
                         }
                         v.claimed = NONE;
                         v.pos -= len;
@@ -1352,7 +1360,7 @@ impl Simulation {
             stopped_time: v.stopped_time,
             stops: v.stops,
             waiting: v.wait,
-            link: link(net.segment_link(v.seg)),
+            link: link(route[v.route_pos as usize]),
             on_connector: !net.is_lane(v.seg),
             route: route.iter().map(|&l| link(l)).collect(),
             route_pos: v.route_pos,

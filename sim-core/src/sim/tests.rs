@@ -259,6 +259,56 @@ fn vehicle_info_reports_the_trip_so_far() {
 }
 
 #[test]
+fn vehicle_info_names_the_link_being_entered_on_a_connector() {
+    let mut s = sim(&t_junction(Priority::Minor), quiet());
+    let id = s.place_vehicle("sj", 0, 250.0, 10.0, "je", car()).unwrap();
+    let mut on_connector = 0;
+    for _ in 0..300 {
+        s.step();
+        let Some(info) = s.vehicle_info(id) else { break };
+        assert_eq!(info.link, info.route[info.route_pos as usize]);
+        on_connector += u32::from(info.on_connector);
+    }
+    assert!(on_connector > 0);
+}
+
+/// A vehicle held further back than usual (a crosswalk before the line, a long standstill
+/// distance) has stopped at the stop sign too; it stood there forever.
+#[test]
+fn stop_signs_are_served_by_vehicles_held_back_from_the_line() {
+    let with_crosswalk = {
+        let mut b = t_junction(Priority::Stop);
+        let end = b.network().links.iter().find(|l| l.id == "sj").unwrap().length;
+        b.package.crossings = Some(vec![crate::package::Crossing {
+            id: "x0".into(),
+            kind: crate::package::CrossingKind::Signal,
+            signal_group: None,
+            signal_mode: None,
+            width: 6.5,
+            depth: 4.0,
+            demand: 0.0,
+            geometry: vec![[0.0, 0.0, 0.0], [0.0, 6.5, 0.0]],
+            links: vec![crate::package::CrossingLink {
+                link: "sj".into(),
+                position: end - 2.0,
+                span: [0.0, 3.25],
+            }],
+        }]);
+        b
+    };
+    let long_gap = VehicleParams {
+        minimum_gap: 4.5,
+        ..car()
+    };
+    for (b, params) in [(with_crosswalk, car()), (t_junction(Priority::Stop), long_gap)] {
+        let mut s = sim(&b, quiet());
+        s.place_vehicle("sj", 0, 200.0, 10.0, "je", params).unwrap();
+        s.run(1200);
+        assert_eq!(s.stats().arrived, 1, "gap {}", params.minimum_gap);
+    }
+}
+
+#[test]
 fn place_vehicle_validates_its_arguments() {
     let mut s = Simulation::new(fixture_network(), quiet(), 1).unwrap();
     assert!(s.place_vehicle("zz", 0, 0.0, 0.0, "l2", car()).is_err());
@@ -3293,6 +3343,67 @@ fn summary_links_match_the_demand_in_steady_state() {
 }
 
 // ---------------------------------------------------------------- #62 phenomena
+
+/// A lane shorter than one step's travel is passed without ever being observed on it.
+#[test]
+fn flow_counts_vehicles_that_pass_a_short_link_within_one_step() {
+    let mut b = NetBuilder::new();
+    b.trim = 0.0;
+    b.node("A", 0.0, 0.0, NodeControl::Boundary)
+        .node("M", 400.0, 0.0, NodeControl::None)
+        .node("N", 401.0, 0.0, NodeControl::None)
+        .node("B", 700.0, 0.0, NodeControl::Boundary)
+        .link("in", "A", "M", 1, 27.8)
+        .link("short", "M", "N", 1, 27.8)
+        .link("out", "N", "B", 1, 27.8)
+        .connect("c0", "in", 0, "short", 0, Priority::Major)
+        .connect("c1", "short", 0, "out", 0, Priority::Major);
+    let mut s = sim(&b, with_demand(900.0));
+    s.run(6000);
+    let net = s.network();
+    let link = net.links.iter().position(|l| l.id == "short").unwrap();
+    let conn = net.connectors.iter().position(|c| c.id == "c1").unwrap();
+    let m = s.metrics().unwrap();
+    assert!(m.movements[conn].count > 50);
+    assert_eq!(m.link_totals()[link].exits, m.movements[conn].count);
+}
+
+/// Events beyond the storage limit are counted once each, not once per detection.
+#[test]
+fn unstored_events_are_counted_once() {
+    use crate::metrics::MAX_EVENTS;
+    let run = |full: bool| {
+        let mut b = corridor(1, 300.0, 13.9);
+        b.connector_mut("c0").priority = Priority::Signal;
+        b.connector_mut("c0").signal_group = Some("g".into());
+        b.signal("M", 600.0, &[("g", 599.0, 600.0, 0.0)]);
+        let mut s = sim(&b, with_demand(1200.0));
+        if full {
+            let ph = &mut s.metrics.as_deref_mut().unwrap().phenomena;
+            ph.tailbacks = vec![
+                crate::metrics::Tailback {
+                    lane: 0,
+                    link: "up".into(),
+                    lane_index: 0,
+                    start: 0.0,
+                    end: Some(0.0),
+                    head: 0.0,
+                    length: 0.0,
+                    max_length: 0.0,
+                    spillback: false,
+                    samples: vec![],
+                };
+                MAX_EVENTS
+            ];
+        }
+        s.run(4000);
+        let ph = &s.metrics().unwrap().phenomena;
+        (ph.tailback_count, ph.tailbacks.len())
+    };
+    let (count, stored) = run(false);
+    assert!(count >= 1 && count == stored as u64);
+    assert_eq!(run(true), (count, MAX_EVENTS));
+}
 
 #[test]
 fn tailbacks_grow_upstream_and_spill_back() {

@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use super::Simulation;
 use crate::metrics::{
-    MAX_EVENTS, MAX_TAILBACK_SAMPLES, Metrics, Tailback, WAVE_CONFIRMATIONS, WAVE_SPEED, WAVE_SPEED_RANGE,
-    Wave, WaveCandidate, level_of_service,
+    MAX_EVENTS, MAX_TAILBACK_SAMPLES, Metrics, Tailback, UNSTORED, WAVE_CONFIRMATIONS, WAVE_SPEED,
+    WAVE_SPEED_RANGE, Wave, WaveCandidate, level_of_service,
 };
 use crate::network::NONE;
 use crate::package::Priority;
@@ -305,6 +305,7 @@ impl Simulation {
             match longest {
                 Some(r) if length >= min_len => {
                     if active == NONE {
+                        ph.active_tailback[lane as usize] = UNSTORED;
                         if ph.tailbacks.len() < MAX_EVENTS {
                             ph.active_tailback[lane as usize] = ph.tailbacks.len() as u32;
                             ph.tailbacks.push(Tailback {
@@ -321,8 +322,7 @@ impl Simulation {
                             });
                         }
                         ph.tailback_count += 1;
-                    } else {
-                        let tb = &mut ph.tailbacks[active as usize];
+                    } else if let Some(tb) = ph.tailbacks.get_mut(active as usize) {
                         tb.head = r.front;
                         tb.length = length;
                         tb.max_length = tb.max_length.max(length);
@@ -333,17 +333,19 @@ impl Simulation {
                     }
                 }
                 _ if active != NONE && length < 0.5 * min_len => {
-                    ph.tailbacks[active as usize].end = Some(t);
+                    if let Some(tb) = ph.tailbacks.get_mut(active as usize) {
+                        tb.end = Some(t);
+                    }
                     ph.active_tailback[lane as usize] = NONE;
                 }
-                _ if active != NONE => {
-                    let tb = &mut ph.tailbacks[active as usize];
-                    tb.length = length;
-                    if tb.samples.len() < MAX_TAILBACK_SAMPLES {
-                        tb.samples.push([t as f32, length as f32]);
+                _ => {
+                    if let Some(tb) = ph.tailbacks.get_mut(active as usize) {
+                        tb.length = length;
+                        if tb.samples.len() < MAX_TAILBACK_SAMPLES {
+                            tb.samples.push([t as f32, length as f32]);
+                        }
                     }
                 }
-                _ => {}
             }
 
             // Stop-and-go waves: congested clusters whose front moves upstream.
@@ -372,6 +374,7 @@ impl Simulation {
                             && (WAVE_SPEED_RANGE.0..=WAVE_SPEED_RANGE.1).contains(&speed);
                         if wave && c.event == NONE {
                             ph.wave_count += 1;
+                            c.event = UNSTORED;
                             if ph.waves.len() < MAX_EVENTS {
                                 c.event = ph.waves.len() as u32;
                                 ph.waves.push(Wave {
@@ -386,8 +389,7 @@ impl Simulation {
                                     min_speed: c.min_speed,
                                 });
                             }
-                        } else if c.event != NONE {
-                            let w = &mut ph.waves[c.event as usize];
+                        } else if let Some(w) = ph.waves.get_mut(c.event as usize) {
                             w.to = c.front;
                             w.speed = speed;
                             w.min_speed = c.min_speed;
@@ -416,8 +418,8 @@ impl Simulation {
             for c in candidates.iter() {
                 if c.last_seen == t {
                     next.push(c.clone());
-                } else if c.event != NONE {
-                    ph.waves[c.event as usize].end = Some(c.last_seen);
+                } else if let Some(w) = ph.waves.get_mut(c.event as usize) {
+                    w.end = Some(c.last_seen);
                 }
             }
         }

@@ -51,7 +51,7 @@ const IDLE_RECHECK: f64 = 60.0;
 /// A vehicle holding at a stop line stops before a signalised crosswalk this close (m) to it.
 const STOP_LINE_REACH: f64 = 15.0;
 /// RNG stream base of the crossings (one stream per crossing).
-const STREAM: u64 = 0x6000_0000;
+const STREAM: u64 = 0x8000_0000;
 
 /// Why a vehicle holds before a crossing.
 pub(super) mod cause {

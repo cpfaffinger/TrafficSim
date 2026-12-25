@@ -17,7 +17,7 @@ number, open a PR. Superseded ADRs stay in place with their status updated.
 | [0009](0009-server-side-lane-graph-compilation.md) | Server-side lane graph compilation and versioned network package | Accepted |
 | [0010](0010-changesets-over-immutable-baseline.md) | Network edits as changesets over an immutable baseline | Accepted |
 | [0011](0011-coordinate-reference-systems.md) | Coordinate reference systems | Accepted |
-| [0012](0012-docker-compose-deployment.md) | Docker Compose deployment, bind mounts, single HTTP port, systemd on staging | Accepted |
+| [0012](0012-docker-compose-deployment.md) | Docker Compose deployment, bind mounts, single HTTP port, systemd | Accepted |
 | [0013](0013-testing-strategy.md) | Test-driven development and coverage targets | Accepted |
 | [0014](0014-licensing.md) | Licensing: MIT for code, ODbL attribution for data | Accepted |
 | [0015](0015-lean-ci.md) | Lean, cost-free CI on GitHub Actions | Accepted |

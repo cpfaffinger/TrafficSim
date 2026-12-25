@@ -3,10 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-14
 
-> **Update 2026-12-25:** the staging host and its pull-based deployment no longer exist. The only
-> installation is `trafficsim.gleesh.net` on oracle0, production and development at once, rolled out by
-> hand ([deploy/oracle0](../../deploy/oracle0/README.md)). The deployment part below is history; the CI
-> part applies.
+> **Updated 2026-12-25:** pull-based continuous deployment was given up together with the staging host.
 
 ## Context
 
@@ -21,10 +18,8 @@ runners are billed. The project must not cause CI costs (C-34).
   re-tested until green), plus a Docker build check that only runs when build-relevant files change on `main`.
 - `concurrency` cancels superseded PR runs (never runs on `main`, so no commit stays untested); dependency caching (NuGet, cargo, npm).
 - **No scheduled workflows**, no OS/version matrices.
-- **Deployment costs no Actions minutes and needs no secrets in GitHub**: continuous deployment is
-  *pull-based*. A systemd timer on the staging host polls `main` (`git ls-remote`) every minute and
-  deploys the head commit once all of its CI check runs are green (`deploy/staging/cd-poll.sh`).
-  Failed commits are marked and never retried automatically. Manual deploys run `deploy.sh` on the host.
+- **Deployment costs no Actions minutes and needs no secrets in GitHub**: commits with green CI are
+  rolled out by hand on the host ([deploy/oracle0](../../deploy/oracle0/README.md)).
 - Dependabot: monthly, grouped updates only.
 
 ## Consequences
@@ -33,4 +28,4 @@ runners are billed. The project must not cause CI costs (C-34).
 
 ## Alternatives considered
 
-- Self-hosted runner on srv-dev1: free compute, but a security risk for a public repository (fork PRs).
+- Self-hosted runner on our own server: free compute, but a security risk for a public repository (fork PRs).

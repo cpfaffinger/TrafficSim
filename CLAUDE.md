@@ -11,7 +11,6 @@ Read first: [docs/concept.md](docs/concept.md), [docs/constraints.md](docs/const
 | `sim-core/` | Rust crate, compiled natively for tests and to WASM for the browser worker |
 | `frontend/` | Vite + React UI shell, Three.js scene (`src/scene`, imperative), sim worker (`src/sim`) |
 | `deploy/oracle0/` | Compose project, nginx vhost and rollout steps of the only installation |
-| `deploy/staging/` | retired: scripts of the former staging host, no longer installed anywhere |
 | `docs/` | concept, constraints, roadmap, ADRs |
 
 ## Commands

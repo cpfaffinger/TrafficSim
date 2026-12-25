@@ -1,17 +1,15 @@
-# ADR-0012: Docker Compose deployment, bind mounts, single HTTP port, systemd on staging
+# ADR-0012: Docker Compose deployment, bind mounts, single HTTP port, systemd
 
 - Status: Accepted
 - Date: 2026-11-14
 
-> **Update 2026-12-25:** the staging host and its pull-based deployment no longer exist. The only
-> installation is `trafficsim.gleesh.net` on oracle0, production and development at once, rolled out by
-> hand ([deploy/oracle0](../../deploy/oracle0/README.md)). The staging and continuous deployment parts below
-> are history; the rest applies.
+> **Updated 2026-12-25:** the staging host and its pull-based continuous deployment were given up for a
+> single installation. Their scripts are in the Git history.
 
 ## Context
 
-The application must be easy to self-host and must run on a shared staging server (`srv-dev1`,
-4 CPU / 8 GB, many other stage containers, host nginx behind Cloudflare).
+The application must be easy to self-host and must run on a shared server
+(many other containers, host nginx behind Cloudflare).
 
 ## Decision
 
@@ -23,18 +21,17 @@ The application must be easy to self-host and must run on a shared staging serve
 - **Bind-mounted folders** under `./data` (`postgres/`, `cache/`, `osm/`). Named volumes only through the
   optional override `compose.volumes.yaml`.
 - **Multi-stage Dockerfile:** Rust → WASM, Node → SPA, .NET publish, slim ASP.NET runtime as non-root user.
-- **Staging:** repository checkout in `/opt/trafficsim` with `.env` and `data/` next to it (gitignored),
-  managed by `/etc/systemd/system/trafficsim.service` (oneshot unit running `docker compose up -d`).
-  Host nginx vhost `stagecompose00.pulseone.dev` → `127.0.0.1:28100` with the Cloudflare origin
-  certificate. Deployment script: `deploy/staging/deploy.sh` (fetch → build → restart → readiness check).
-- **Continuous deployment is pull-based:** `trafficsim-cd.timer` runs `cd-poll.sh` every minute;
-  a new head of `main` with green CI check runs is built and rolled out automatically (see ADR-0015).
+- **One installation**, production and development at once, rolling from `main`: the files in
+  `/etc/docker/compose/trafficsim` on oracle0 with `.env` and `data/` next to them, managed by
+  `docker-compose@trafficsim` (oneshot unit running `docker compose up -d`). Host nginx vhost
+  `trafficsim.gleesh.net` → `127.0.0.1:33007` with the Cloudflare origin certificate.
+- **Rollout by hand** of commits with green CI, see [deploy/oracle0](../../deploy/oracle0/README.md).
 - The app sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`
   so the simulation worker can use `SharedArrayBuffer`.
 
 ## Consequences
 
-- Images are built on the staging host (no registry credentials needed). Publishing images to GHCR is
+- Images are built on the host (no registry credentials needed). Publishing images to GHCR is
   possible later but kept manual (ADR-0015).
 - PostgreSQL initialises its bind-mounted directory itself on Linux; on Windows hosts the named-volume
   override is recommended for the database.

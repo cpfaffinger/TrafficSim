@@ -27,7 +27,7 @@ Application ports and are wired only in `Api`. Central package management
 
 ## Consequences
 
-- One deployable, one process, one port; simple operations on a small staging host.
+- One deployable, one process, one port; simple operations on a small host.
 - Module boundaries are enforced by project references (architecture tests later).
 - Splitting into services stays possible along the same boundaries if ever needed.
 

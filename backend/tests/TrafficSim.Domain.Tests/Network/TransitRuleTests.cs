@@ -161,4 +161,40 @@ public class TransitRuleTests
         Assert.Equal([5L, 10, -2, 11], result.Members.Select(m => m.Ref));
         Assert.Same(route, Assert.Single(TransitRelations.FollowSplits([route], [(10L, 10L, (IReadOnlyList<long>)new long[] { 1, 2 })])));
     }
+
+    [Fact]
+    public void Stops_of_an_out_and_back_route_are_on_the_way_out()
+    {
+        // Both directions share one centreline: the platform is equally far from both.
+        for (var x = 10; x <= 200; x += 5)
+        {
+            var b = new OsmBuilder()
+                .Node(1, -200, 0).Node(3, 0, 0).Node(4, 220, 37).Node(5, 250, 60)
+                .Node(8, x + 1, (x * 37 / 220.0) - 6, ("public_transport", "platform"), ("name", "A"))
+                .Node(9, 240, 45, ("public_transport", "platform"), ("name", "B"))
+                .Way(10, [1, 3], ("highway", "primary"))
+                .Way(11, [3, 4, 5], ("highway", "primary"))
+                .Relation(100, [(W, 10, ""), (W, 11, ""), (W, 11, ""), (W, 10, ""), (N, 8, "platform"), (N, 9, "platform")], Bus(("ref", "1")));
+
+            var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+            var line = Assert.Single(net.TransitLines);
+            Assert.Equal(["A", "B"], line.Stops.Select(s => s.Name));
+            Assert.True(net.Links.Single(l => l.Id == line.Stops[0].LinkId).OsmForward, $"x = {x}");
+        }
+    }
+
+    [Fact]
+    public void Unnamed_stops_far_apart_stay_separate()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -290, 0).Node(2, -200, 0, ("public_transport", "stop_position")).Node(3, 290, 0)
+            .Node(8, 0, -6, ("public_transport", "platform")).Node(9, 200, -6, ("public_transport", "platform"))
+            .Way(10, [1, 2, 3], ("highway", "primary"))
+            .Relation(100, [(W, 10, ""), (N, 2, "stop"), (N, 8, "platform"), (N, 9, "platform")], Bus(("ref", "1")));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        Assert.Equal(3, Assert.Single(net.TransitLines).Stops.Count);
+    }
 }

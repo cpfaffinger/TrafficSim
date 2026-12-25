@@ -174,6 +174,9 @@ public class SpeedLimitParserTests
         Assert.True(assumed);
         Assert.Equal(130 / 3.6, ms, 6);
         Assert.Equal(30 / 3.6, SpeedLimitParser.ForWay(OsmTags.Of(("zone:maxspeed", "DE:30")), RoadClass.Residential, TravelDirection.Forward).Ms, 6);
+        var (zone, zoneAssumed) = SpeedLimitParser.ForWay(OsmTags.Of(("zone:maxspeed", "DE:30")), RoadClass.Tertiary, TravelDirection.Forward);
+        Assert.Equal(30 / 3.6, zone, 6);
+        Assert.False(zoneAssumed);
     }
 }
 

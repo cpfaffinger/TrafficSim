@@ -909,4 +909,55 @@ public class NetworkCompilerTests
         Assert.Equal(a.Links.Select(l => (l.Id, l.From, l.To, l.Length)), b.Links.Select(l => (l.Id, l.From, l.To, l.Length)));
         Assert.Equal(a.Connectors.Select(c => (c.Id, c.FromLink, c.ToLink, string.Join(',', c.Conflicts))), b.Connectors.Select(c => (c.Id, c.FromLink, c.ToLink, string.Join(',', c.Conflicts))));
     }
+
+    [Fact]
+    public void Straight_one_way_streets_crossing_each_other_conflict()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0).Node(3, 200, 0).Node(4, 0, 200).Node(5, 0, -200)
+            .Way(10, [1, 2, 3], ("highway", "residential"), ("oneway", "yes"), ("lanes", "1"))
+            .Way(11, [4, 2, 5], ("highway", "residential"), ("oneway", "yes"), ("lanes", "1"));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        Connector Through(long way) => net.Connectors.Single(c => c.Turn == Turn.Through && net.Links.Single(l => l.Id == c.FromLink).OsmWayId == way
+            && net.Links.Single(l => l.Id == c.ToLink).OsmWayId == way);
+        Assert.Contains(Through(11).Id, Through(10).Conflicts);
+        Assert.Contains(Through(10).Id, Through(11).Conflicts);
+    }
+
+    [Fact]
+    public void A_road_ending_at_a_closed_road_is_a_dead_end_not_an_entry()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, -50, 0).Node(3, 50, 0).Node(4, 200, 0)
+            .Way(10, [1, 2], ("highway", "residential"))
+            .Way(11, [2, 3], ("highway", "residential"), ("motor_vehicle", "no"))
+            .Way(12, [3, 4], ("highway", "residential"));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        foreach (var node in net.Nodes.Where(n => n.OsmId is 2 or 3))
+        {
+            Assert.Equal(NodeControl.None, node.Control);
+            Assert.Contains(net.Connectors, c => c.NodeId == node.Id);
+        }
+    }
+
+    [Fact]
+    public void A_stop_sign_where_two_ways_join_applies_to_the_junction_ahead()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0).Node(3, 200, 0).Node(4, 0, -200).Node(6, 0, -10, ("highway", "stop"))
+            .Way(10, [1, 2, 3], ("highway", "residential"))
+            .Way(11, [4, 6], ("highway", "residential"))
+            .Way(12, [6, 2], ("highway", "residential"));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var junction = net.Nodes.Single(n => n.OsmId == 2);
+        Assert.Equal(NodeControl.Priority, junction.Control);
+        Assert.Equal(EndSign.Stop, net.Links.Single(l => l.To == junction.Id && l.OsmWayId == 12).EndSign);
+        Assert.Equal(0, net.IgnoredSigns);
+    }
 }

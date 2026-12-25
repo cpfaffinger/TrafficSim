@@ -511,7 +511,7 @@ public static class TransitRule
                 };
                 var prev = candidates.Count > 0 ? candidates[^1] : null;
                 if (prev is not null && prev.StopPosition != c.StopPosition
-                    && (prev.Name == c.Name || (prev.Position - c.Position).PlanarLength < StopMergeMetres))
+                    && ((c.Name is not null && prev.Name == c.Name) || (prev.Position - c.Position).PlanarLength < StopMergeMetres))
                 {
                     // A stop position and its platform: one stop at the stop position.
                     prev.Name ??= c.Name;
@@ -543,7 +543,8 @@ public static class TransitRule
 
                     var onLink = c.StopPosition && link.OsmNodes.Any(n => n.Id == c.OsmId);
                     var distance = onLink ? 0 : lateral;
-                    if (distance <= StopCaptureMetres && (best is null || distance < best.Value.Distance))
+                    // Both directions of a road are equally far away: the first pass wins, not the rounding noise.
+                    if (distance <= StopCaptureMetres && (best is null || distance < best.Value.Distance - 0.01))
                     {
                         best = (k, pos, distance);
                     }

@@ -65,4 +65,15 @@ public class PolylineTests
         Assert.Equal(new Vec3(6, 8, 24), Vec3.Multiply(v, 2));
         Assert.Equal(new Vec3(0, -1), new Vec3(1, 0).RightNormal());
     }
+
+    [Fact]
+    public void Crossing_at_a_common_inner_vertex_counts_touching_ends_do_not()
+    {
+        IReadOnlyList<Vec3> a = [new(-10, 0), new(0, 0), new(10, 0)];
+
+        Assert.True(Polyline.Crosses(a, [new(0, -10), new(0, 0), new(0, 10)]));
+        Assert.True(Polyline.Crosses(a, [new(0, -10), new(0, 10)]));
+        Assert.False(Polyline.Crosses(a, [new(-10, 0), new(-10, 10)]));
+        Assert.False(Polyline.Crosses(a, [new(0, 0), new(0, 10)]));
+    }
 }

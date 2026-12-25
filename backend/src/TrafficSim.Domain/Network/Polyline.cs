@@ -185,7 +185,7 @@ public static class Polyline
         return result;
     }
 
-    /// <summary>True when the polylines cross in the horizontal plane (touching endpoints excluded).</summary>
+    /// <summary>True when the polylines cross in the horizontal plane, also at an inner vertex (touching endpoints excluded).</summary>
     public static bool Crosses(IReadOnlyList<Vec3> a, IReadOnlyList<Vec3> b)
     {
         ArgumentNullException.ThrowIfNull(a);
@@ -194,7 +194,7 @@ public static class Polyline
         {
             for (var j = 1; j < b.Count; j++)
             {
-                if (SegmentsCross(a[i - 1], a[i], b[j - 1], b[j]))
+                if (SegmentsCross(a[i - 1], a[i], b[j - 1], b[j], (i == 1, i == a.Count - 1), (j == 1, j == b.Count - 1)))
                 {
                     return true;
                 }
@@ -204,7 +204,8 @@ public static class Polyline
         return false;
     }
 
-    internal static bool SegmentsCross(Vec3 p, Vec3 q, Vec3 r, Vec3 s)
+    /// <summary>Whether two segments meet; <paramref name="openA"/> and <paramref name="openB"/> exclude their (start, end) point.</summary>
+    private static bool SegmentsCross(Vec3 p, Vec3 q, Vec3 r, Vec3 s, (bool Start, bool End) openA, (bool Start, bool End) openB)
     {
         var d = ((q.X - p.X) * (s.Y - r.Y)) - ((q.Y - p.Y) * (s.X - r.X));
         if (Math.Abs(d) < 1e-12)
@@ -215,7 +216,8 @@ public static class Polyline
         var t = (((r.X - p.X) * (s.Y - r.Y)) - ((r.Y - p.Y) * (s.X - r.X))) / d;
         var u = (((r.X - p.X) * (q.Y - p.Y)) - ((r.Y - p.Y) * (q.X - p.X))) / d;
         const double eps = 1e-6;
-        return t > eps && t < 1 - eps && u > eps && u < 1 - eps;
+        static bool Within(double x, (bool Start, bool End) open) => x > (open.Start ? eps : -eps) && x < (open.End ? 1 - eps : 1 + eps);
+        return Within(t, openA) && Within(u, openB);
     }
 
     /// <summary>Signed angle in degrees from direction <paramref name="a"/> to <paramref name="b"/>; positive = left turn.</summary>

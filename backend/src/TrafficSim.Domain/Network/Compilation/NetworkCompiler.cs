@@ -94,7 +94,7 @@ public static class NetworkCompiler
             var roadWays = allRoads.Where(w => Selected(w)).ToList();
             BuildPieces(roadWays);
             MarkCuts(allRoads.Where(w => !Selected(w)));
-            MarkClippedEnds(roadWays);
+            MarkClippedEnds(roadWays.Where(w => !Closed(w)).ToList());
             PruneStubs();
             GroundFreeBridges();
             AssignNodeIds();
@@ -298,7 +298,7 @@ public static class NetworkCompiler
 
         private bool Selected(OsmWay way)
         {
-            if (options.Roads == RoadSelection.All)
+            if (options.Roads == RoadSelection.All || overrides.KeptWays.Contains(way.Id))
             {
                 return true;
             }
@@ -353,6 +353,13 @@ public static class NetworkCompiler
                     _groundedLayer[bridge] = 0;
                 }
             }
+        }
+
+        /// <summary>No vehicle may use the way: it is no road going on behind a dead end.</summary>
+        private static bool Closed(OsmWay way)
+        {
+            RoadClasses.TryParse(Tags.Get(way.Tags, "highway"), out var roadClass);
+            return AccessRule.ForWay(way.Tags, roadClass).Allowed == VehicleClasses.None;
         }
 
         private void MarkClippedEnds(List<OsmWay> roads)
@@ -659,6 +666,23 @@ public static class NetworkCompiler
                             _ignoredSigns++;
                         }
                     }
+                }
+            }
+
+            // Signs on the node where two ways join: the way ahead of the sign leads to its junction.
+            foreach (var g in _nodes.Values.Where(g => g.Pieces.Count == 2 && g.Node!.Control != NodeControl.Boundary
+                         && Tags.Get(g.Tags, "highway") != "traffic_signals"
+                         && (SignRule.NodeSigns(g.Tags) & (SignKinds.Stop | SignKinds.GiveWay)) != 0))
+            {
+                var sign = (SignRule.NodeSigns(g.Tags) & SignKinds.Stop) != 0 ? Sign.Stop : Sign.GiveWay;
+                var facing = SignRule.Direction(g.Tags);
+                var ahead = g.Pieces
+                    .Where(p => facing is not { } f || f == (p.StartKey == g.Key))
+                    .OrderBy(p => Polyline.PlanarLength(p.Points))
+                    .FirstOrDefault();
+                if (ahead is null || !AttachSign(ahead, ahead.StartKey == g.Key, Polyline.PlanarLength(ahead.Points), sign))
+                {
+                    _ignoredSigns++;
                 }
             }
 
@@ -1518,6 +1542,8 @@ public static class NetworkCompiler
                 NodeControl.RightBeforeLeft => ConnectorPriority.RightBeforeLeft,
                 NodeControl.AllWayStop or NodeControl.LevelCrossing => ConnectorPriority.Stop,
                 NodeControl.Priority => _approachSigns.GetValueOrDefault(incoming) == Sign.Stop
+                    || (_approachSigns.GetValueOrDefault(incoming) == Sign.None && !majorPieces.Contains(_pieceOf[incoming])
+                        && (SignRule.NodeSigns(g.Tags) & SignKinds.Stop) != 0) // a sign on the junction node itself
                     ? ConnectorPriority.Stop
                     : majorPieces.Contains(_pieceOf[incoming]) && !TurnLanesParser.IsLeftish(turn)
                         ? ConnectorPriority.Major
@@ -1771,7 +1797,7 @@ public static class NetworkCompiler
 
             for (var pass = 0; pass < 3; pass++)
             {
-                foreach (var (g, _, _, groupOf) in plans)
+                foreach (var (g, _, groups, groupOf) in plans)
                 {
                     var root = cluster[g.Node!.Id];
                     foreach (var link in g.Incoming.Where(l => groupOf.ContainsKey(l.Id) && l.Length < options.SignalChainMetres))
@@ -1779,7 +1805,8 @@ public static class NetworkCompiler
                         var feeders = FeederGroups(link, root, 3);
                         if (feeders.Count > 0)
                         {
-                            groupOf[link.Id] = groupOfLink[link.Id] = feeders.Count == 1 ? feeders[0] : always;
+                            // A custom plan of the node before may have phases this node does not have.
+                            groupOf[link.Id] = groupOfLink[link.Id] = feeders.Count == 1 && feeders[0] < groups.Count ? feeders[0] : always;
                         }
                     }
                 }

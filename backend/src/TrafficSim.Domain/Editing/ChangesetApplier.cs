@@ -102,6 +102,7 @@ public static class ChangesetApplier
         private readonly Dictionary<long, OsmNode> _nodes;
         private readonly List<MutableWay> _ways;
         private readonly IReadOnlyList<OsmRelation> _relations;
+        private readonly HashSet<long> _editedWays = [];
         private long _nextGeneratedId = SplitIdBase;
 
         public State(OsmDataSet data)
@@ -124,6 +125,7 @@ public static class ChangesetApplier
         public OsmDataSet Build(DateTimeOffset? timestamp)
         {
             var used = _ways.SelectMany(w => w.NodeIds).ToHashSet();
+            Overrides.KeptWays.UnionWith(_ways.Where(w => w.OriginalId <= 0 || _editedWays.Contains(w.OriginalId)).Select(w => w.Id));
             used.UnionWith(_relations.SelectMany(r => r.Members).Where(m => m.Type == OsmMemberType.Node).Select(m => m.Ref));
             return new OsmDataSet(
                 _nodes.Values.Where(n => used.Contains(n.Id)),
@@ -146,6 +148,7 @@ public static class ChangesetApplier
             }
 
             Merge(way.Tags, e.Tags);
+            _editedWays.Add(way.OriginalId);
             return null;
         }
 
@@ -225,12 +228,43 @@ public static class ChangesetApplier
                 if (index >= 0 && index < way.NodeIds.Count - 1)
                 {
                     _nodes[e.NodeId] = new OsmNode(e.NodeId, new GeoPoint(e.Lat, e.Lon));
+                    RenameNeighbours(e.AfterNode, way.NodeIds[index + 1], e.NodeId);
                     way.NodeIds.Insert(index + 1, e.NodeId);
                     return null;
                 }
             }
 
             return $"way {e.WayId} has no segment after node {e.AfterNode}";
+        }
+
+        /// <summary>
+        /// Movements and signal phases are keyed by the neighbour nodes of a junction: with a node inserted between
+        /// two nodes, each has the new one as its neighbour instead of the other.
+        /// </summary>
+        private void RenameNeighbours(long a, long b, long inserted)
+        {
+            long Neighbour(long node, long neighbour) => (node == a && neighbour == b) || (node == b && neighbour == a) ? inserted : neighbour;
+            MovementKey Rename(MovementKey k) => new(k.NodeId, Neighbour(k.NodeId, k.FromNeighbour), Neighbour(k.NodeId, k.ToNeighbour));
+
+            foreach (var key in Overrides.BannedMovements.Where(k => Rename(k) != k).ToList())
+            {
+                Overrides.BannedMovements.Remove(key);
+                Overrides.BannedMovements.Add(Rename(key));
+            }
+
+            foreach (var key in Overrides.LaneConnections.Keys.Where(k => Rename(k) != k).ToList())
+            {
+                Overrides.LaneConnections.Remove(key, out var map);
+                Overrides.LaneConnections[Rename(key)] = map!;
+            }
+
+            foreach (var node in new[] { a, b })
+            {
+                if (Overrides.SignalPlans.TryGetValue(node, out var plan))
+                {
+                    Overrides.SignalPlans[node] = plan with { ApproachPhase = plan.ApproachPhase.ToDictionary(p => Neighbour(node, p.Key), p => p.Value) };
+                }
+            }
         }
 
         public string? RemoveWay(RemoveWay e)
@@ -258,7 +292,8 @@ public static class ChangesetApplier
             }
 
             var plane = new LocalTangentPlane(centre.Location);
-            var ways = _ways.Where(w => w.NodeIds.Contains(e.NodeId)).ToList();
+            var unchanged = _ways.ToList();
+            var ways = _ways.Where(w => w.NodeIds.Contains(e.NodeId) && Network.RoadClasses.TryParse(w.Tags.GetValueOrDefault("highway"), out _)).ToList();
             if (ways.Count == 0)
             {
                 return $"node {e.NodeId} is not part of a road";
@@ -298,6 +333,8 @@ public static class ChangesetApplier
 
             if (arms.Count < 2)
             {
+                _ways.Clear();
+                _ways.AddRange(unchanged);
                 return "a roundabout needs at least two arms";
             }
 
@@ -420,6 +457,12 @@ public static class ChangesetApplier
             {
                 var i = fromNode is { } f ? way.NodeIds.IndexOf(f) : 0;
                 var j = toNode is { } t ? way.NodeIds.IndexOf(t) : way.NodeIds.Count - 1;
+                if (i > 0 && j == 0 && toNode == way.NodeIds[^1])
+                {
+                    // A closed way: its first node is also its last one.
+                    j = way.NodeIds.Count - 1;
+                }
+
                 if (i < 0 || j < 0 || i == j)
                 {
                     continue;

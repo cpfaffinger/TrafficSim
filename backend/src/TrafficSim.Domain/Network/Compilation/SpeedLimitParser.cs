@@ -97,6 +97,6 @@ public static partial class SpeedLimitParser
     [GeneratedRegex(@"^(?<n>\d+(\.\d+)?)\s*(?<u>km/h|kmh|kph|mph|knots)?$", RegexOptions.CultureInvariant)]
     private static partial Regex Numeric();
 
-    [GeneratedRegex(@"^(?<c>[A-Z]{2}):(?<k>urban|rural|motorway|trunk|living_street|pedestrian_zone|bicycle_road|zone:?(?<z>\d+))$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<c>[A-Z]{2}):(?<k>urban|rural|motorway|trunk|living_street|pedestrian_zone|bicycle_road|(zone:?)?(?<z>\d+))$", RegexOptions.CultureInvariant)]
     private static partial Regex Zone();
 }

@@ -233,4 +233,107 @@ public class ChangesetApplierTests
         Assert.Equal(12, Assert.IsType<ConvertToRoundabout>(back![1]).Radius);
         Assert.Equal(0, Assert.IsType<SetSignalPlan>(back[2]).ApproachPhase![1]);
     }
+
+    [Fact]
+    public void The_last_part_of_a_closed_way_is_edited_not_the_rest_of_the_ring()
+    {
+        var data = new OsmBuilder()
+            .Node(1, 0, 0).Node(2, 100, 0).Node(3, 100, 100).Node(4, 0, 100)
+            .Way(100, [1, 2, 3, 4, 1], ("highway", "residential"))
+            .Build();
+
+        var tagged = ChangesetApplier.Apply(data, [new SetWayTags(100, 3, 1, T(("lanes", "2")))]);
+        var removed = ChangesetApplier.Apply(data, [new RemoveWay(100, 3, 1)]);
+
+        Assert.Equal([3L, 4L, 1L], Assert.Single(tagged.Data.Ways, w => w.Tags.ContainsKey("lanes")).NodeIds);
+        Assert.Equal([1L, 2L, 3L], Assert.Single(removed.Data.Ways).NodeIds);
+    }
+
+    [Fact]
+    public void Junction_edits_survive_a_node_inserted_next_to_the_junction()
+    {
+        var (data, _) = Network();
+
+        var result = ChangesetApplier.Apply(data,
+        [
+            new BanMovement(2, 1, 5),
+            new SetLaneConnections(2, 5, 0, 3, [0]),
+            new SetSignalPlan(2, 60, 0, [20, 20], new Dictionary<long, int> { [5] = 1 }),
+            new InsertNode(11, 5, -1, data.Nodes[5].Location.Latitude - 0.0005, data.Nodes[5].Location.Longitude),
+        ]);
+
+        Assert.Empty(result.Issues);
+        Assert.Equal([new MovementKey(2, 1, -1)], result.Overrides.BannedMovements);
+        Assert.Equal([new MovementKey(2, -1, 3)], result.Overrides.LaneConnections.Keys);
+        Assert.Equal(1, result.Overrides.SignalPlans[2].ApproachPhase[-1]);
+    }
+
+    [Fact]
+    public void A_rejected_roundabout_leaves_the_roads_alone()
+    {
+        var (data, _) = Network();
+
+        var result = ChangesetApplier.Apply(data, [new ConvertToRoundabout(4, 12)]);
+
+        Assert.Single(result.Issues);
+        Assert.Equal(data.Ways.Select(w => w.NodeIds), result.Data.Ways.Select(w => w.NodeIds));
+    }
+
+    [Fact]
+    public void A_footway_through_the_junction_is_no_arm_of_the_roundabout()
+    {
+        var data = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0).Node(3, 200, 0).Node(5, 0, 200).Node(7, -50, -50).Node(8, 50, 50)
+            .Way(10, [1, 2, 3], ("highway", "residential"))
+            .Way(11, [5, 2], ("highway", "residential"))
+            .Way(12, [7, 2, 8], ("highway", "footway"), ("footway", "crossing"))
+            .Build();
+
+        var result = ChangesetApplier.Apply(data, [new ConvertToRoundabout(2, 12)]);
+
+        Assert.Empty(result.Issues);
+        Assert.Equal("residential", Assert.Single(result.Data.Ways, w => w.Tags.ContainsKey("junction")).Tags["highway"]);
+        Assert.Equal([7L, 2L, 8L], result.Data.Ways.Single(w => w.Id == 12).NodeIds);
+    }
+
+    [Fact]
+    public void A_stop_sign_on_the_junction_stops_the_minor_road()
+    {
+        var (data, b) = Network();
+
+        var result = ChangesetApplier.Apply(data, [new SetNodeTags(2, T(("highway", "stop")))]);
+        var net = NetworkCompiler.Compile(result.Data, b.Area(), overrides: result.Overrides);
+
+        var junction = net.Nodes.Single(n => n.OsmId == 2);
+        var side = net.Links.Where(l => l.To == junction.Id && l.OsmWayId == 11).ToList();
+        var main = net.Links.Where(l => l.To == junction.Id && l.OsmWayId == 10).ToList();
+        Assert.Equal((2, 2), (side.Count, main.Count));
+        Assert.All(side, l => Assert.Equal(EndSign.Stop, l.EndSign));
+        Assert.All(net.Connectors.Where(c => side.Any(l => l.Id == c.FromLink)), c => Assert.Equal(ConnectorPriority.Stop, c.Priority));
+        Assert.All(net.Connectors.Where(c => main.Any(l => l.Id == c.FromLink)), c => Assert.NotEqual(ConnectorPriority.Stop, c.Priority));
+    }
+
+    [Fact]
+    public void Custom_signal_plans_never_reference_missing_groups()
+    {
+        // The two carriageways of a dual carriageway (nodes 21 and 22) form one signalised junction; the short link
+        // between them follows phase 2 of node 21, which node 22 with its own two phases does not have.
+        var b = new OsmBuilder()
+            .Node(1, -200, -8).Node(21, 0, -8, ("highway", "traffic_signals")).Node(3, 200, -8)
+            .Node(6, 200, 8).Node(22, 0, 8, ("highway", "traffic_signals")).Node(8, -200, 8)
+            .Node(4, 0, 200).Node(5, 0, -200)
+            .Way(10, [1, 21, 3], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(11, [6, 22, 8], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(12, [4, 22, 21, 5], ("highway", "secondary"));
+
+        var result = ChangesetApplier.Apply(b.Build(),
+        [
+            new BanMovement(21, 1, 22),
+            new SetSignalPlan(21, 90, 0, [30, 20, 20], new Dictionary<long, int> { [1] = 0, [22] = 1, [5] = 2 }),
+        ]);
+        var net = NetworkCompiler.Compile(result.Data, b.Area(), overrides: result.Overrides);
+
+        var groups = net.Signals.SelectMany(s => s.Groups).Select(g => g.Id).ToHashSet();
+        Assert.All(net.Connectors.Where(c => c.SignalGroup is not null), c => Assert.Contains(c.SignalGroup!, groups));
+    }
 }

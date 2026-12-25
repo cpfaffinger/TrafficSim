@@ -24,5 +24,8 @@ public sealed class CompilerOverrides
 
     public Dictionary<long, SignalPlanOverride> SignalPlans { get; } = [];
 
+    /// <summary>Ways the user added or edited: a <see cref="RoadSelection"/> never drops them, whatever their class.</summary>
+    public HashSet<long> KeptWays { get; } = [];
+
     public bool IsEmpty => LaneConnections.Count == 0 && BannedMovements.Count == 0 && SignalPlans.Count == 0;
 }

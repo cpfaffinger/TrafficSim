@@ -66,7 +66,9 @@ export function draftFromPackage(index: PackageIndex, nodeId: string): SignalPla
     const c = index.pkg.connectors.find((x) => x.node === nodeId && x.fromLink === a.link.id);
     approachPhase[a.link.id] = Math.min(groupIndex(c?.signalGroup), Math.max(0, phaseGreen.length - 1));
   }
-  return { cycle: signal.cycle, offset: signal.offset, phaseGreen: phaseGreen.length ? phaseGreen : [40], approachPhase };
+  const draft = { cycle: signal.cycle, offset: signal.offset, phaseGreen: phaseGreen.length ? phaseGreen : [40], approachPhase };
+  // Overlapping groups (a left-turn approach goes on after the oncoming traffic) become phases one after another.
+  return minimumCycle(draft.phaseGreen) > draft.cycle ? fitGreens(draft) : draft;
 }
 
 /** Shortest cycle that fits all greens with amber and all-red clearances. */

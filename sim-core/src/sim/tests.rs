@@ -2138,6 +2138,60 @@ fn vehicles_stuck_inside_a_junction_are_taken_out() {
     assert_eq!(s.stats().removed_stuck, 1);
 }
 
+/// Krems, Ringstrasse: two vehicles on the 1 m links inside a junction of several nodes, each with its
+/// rear in the other's way, stood there for good: on a lane, they never counted as stuck.
+#[test]
+fn vehicles_stuck_on_an_inner_link_of_a_junction_are_taken_out() {
+    let mut b = NetBuilder::new();
+    b.node("W", -300.0, 0.0, NodeControl::Boundary)
+        .node("J1", 0.0, 0.0, NodeControl::Priority)
+        .node("J2", 18.0, 0.0, NodeControl::Priority)
+        .node("E", 300.0, 0.0, NodeControl::Boundary)
+        .link("in", "W", "J1", 1, 13.9)
+        .link("inner", "J1", "J2", 1, 13.9)
+        .link("out", "J2", "E", 1, 13.9)
+        .connect("a", "in", 0, "inner", 0, Priority::Minor)
+        .connect("b", "inner", 0, "out", 0, Priority::Minor);
+    let removed = |claimed: bool| {
+        let mut config = quiet();
+        config.junction.stuck_timeout = 20.0;
+        let mut s = sim(&b, config);
+        // Held in place below; too weak to pick up speed within a step.
+        let held = VehicleParams {
+            max_acceleration: 0.5,
+            ..car()
+        };
+        let blocker = s.place_vehicle("out", 0, 0.5, 0.0, "out", held).unwrap();
+        let id = s.place_vehicle("inner", 0, 0.5, 0.0, "out", held).unwrap();
+        let (a, c) = (
+            s.network().connector_index("a").unwrap(),
+            s.network().connector_index("b").unwrap(),
+        );
+        let rear = s.network().connector_segment(a);
+        let v = s.vehicles.iter_mut().find(|v| v.id == id).unwrap();
+        v.prev_seg = rear;
+        if claimed {
+            v.claimed = c;
+            s.conn_claims[c as usize] += 1;
+        }
+        while s.time < 40.0 {
+            s.step();
+            for v in s.vehicles.iter_mut() {
+                (v.pos, v.speed) = (0.5, 0.0);
+            }
+        }
+        assert!(
+            vehicle(&s, blocker).is_some(),
+            "vehicles behind the junction stay"
+        );
+        let gone = vehicle(&s, id).is_none();
+        assert!(!gone || s.connector_claims(c) == 0, "its claim goes with it");
+        gone
+    };
+    assert!(removed(true), "allowed to go, but it cannot");
+    assert!(!removed(false), "waiting at a stop line is no gridlock");
+}
+
 /// #126: a lane that reaches the next link but there only a turn the route does not take (a junction
 /// of several nodes with 1 m links) is no target for a discretionary lane change.
 #[test]

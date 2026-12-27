@@ -32,7 +32,8 @@ pub struct JunctionConfig {
     /// Minimum time (s) between one vehicle leaving a conflict zone and a conflicting vehicle
     /// entering it (post-encroachment time, #109).
     pub clearance_time: f64,
-    /// A vehicle standing still inside a junction (on a connector) this long is taken out of the
+    /// A vehicle standing still inside a junction (on a connector, or on an inner link too short for
+    /// it although it may go on) this long is taken out of the
     /// network (`removedStuck`, #126): it dissolves gridlocks, e.g. vehicles that missed their lane
     /// and turn around in a junction of several nodes, filling its inner links. 0 disables it.
     pub stuck_timeout: f64,

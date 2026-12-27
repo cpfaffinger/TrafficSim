@@ -1137,18 +1137,28 @@ impl Simulation {
             let lost = dt * (1.0 - v.speed / net.seg_speed_limit[v.seg as usize]).max(0.0);
             v.lost_time += lost;
             v.still = if v.speed < 0.1 { v.still + dt } else { 0.0 };
-            // Only inside a junction (#154: a queue standing across a plain joint is no gridlock).
-            if stuck_timeout > 0.0
-                && v.alive
-                && v.still > stuck_timeout
-                && net.segment_connector(v.seg).is_some_and(|c| {
+            // Only inside a junction (#154: a queue standing across a plain joint is no gridlock): on
+            // a connector, or on an inner link of a junction of several nodes, with the rear still
+            // in the junction behind and the claim to go on.
+            if stuck_timeout > 0.0 && v.alive && v.still > stuck_timeout && {
+                let seg = if net.is_lane(v.seg)
+                    && v.claimed != NONE
+                    && v.claimed == v.next_conn
+                    && v.prev_seg != NONE
+                    && v.pos < v.params.length
+                {
+                    v.prev_seg
+                } else {
+                    v.seg
+                };
+                net.segment_connector(seg).is_some_and(|c| {
                     let node = net.connectors[c as usize].node;
                     !matches!(
                         net.nodes[node as usize].control,
                         crate::package::NodeControl::None | crate::package::NodeControl::Boundary
                     )
                 })
-            {
+            } {
                 counters.removed_stuck += 1;
                 v.alive = false;
             }

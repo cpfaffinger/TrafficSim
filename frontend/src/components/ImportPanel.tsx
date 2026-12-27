@@ -31,7 +31,7 @@ export interface ImportPanelProps {
   onArea: (area: BBox | Ring | null, closed?: boolean) => void;
   /** Routes map clicks to the polygon drawer (#110); null releases the map. */
   onDraw?: (handler: ((point: LonLat) => void) | null) => void;
-  onPackage: (pkg: NetworkPackage) => void;
+  onPackage: (pkg: NetworkPackage) => boolean | void;
   onGeocoderAttribution?: (attribution: string) => void;
   language?: string;
   pollIntervalMs?: number;
@@ -152,6 +152,12 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
     onArea(selection ? selection.bbox : null);
   };
 
+  // A user can edit in another tab while an import is in flight.
+  const receive = useRef(onPackage);
+  useEffect(() => {
+    receive.current = onPackage;
+  }, [onPackage]);
+
   const load = async (work: (signal: AbortSignal) => Promise<string>) => {
     abort.current?.abort();
     const controller = new AbortController();
@@ -159,15 +165,23 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
     setError(null);
     try {
       const baselineId = await work(controller.signal);
+      controller.signal.throwIfAborted();
       setPhase('loading');
       const pkg = parseNetworkPackage(await api.getPackage(baselineId, controller.signal));
-      onPackage(pkg);
+      controller.signal.throwIfAborted();
+      if (receive.current(pkg) === false) {
+        setPhase(null);
+        return;
+      }
+      rectCorner.current = null;
+      setRect(null);
       setPhase('completed');
       setSelection(null);
       setShape(null);
       onArea(null);
       void refreshRecent();
     } catch (e) {
+      if (abort.current !== controller) return;
       if (controller.signal.aborted) {
         setPhase(null);
         return;
@@ -195,10 +209,12 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
   };
 
   const renameRecent = (id: string, newName: string) => {
+    setError(null);
     void api.renameNetwork?.(id, newName).then(() => refreshRecent(), (e: unknown) => setError(errorMessage(e)));
   };
 
   const deleteRecent = (id: string) => {
+    setError(null);
     void api.deleteNetwork?.(id).then(() => refreshRecent(), (e: unknown) => setError(errorMessage(e)));
   };
 
@@ -288,6 +304,7 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
           )}
         </>
       )}
+      {error && phase !== 'failed' && <p className="error" role="alert">{error}</p>}
       <RecentNetworks
         networks={recent}
         disabled={busy}

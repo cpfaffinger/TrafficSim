@@ -213,6 +213,26 @@ describe('ImportPanel', () => {
     expect(props.onPackage).not.toHaveBeenCalled();
   });
 
+  it('keeps the area when replacement is declined', async () => {
+    const props = setup();
+    props.onPackage.mockReturnValue(false);
+    await searchAndPick();
+    fireEvent.click(await screen.findByRole('button', { name: /20 links/ }));
+    await waitFor(() => expect(props.onPackage).toHaveBeenCalled());
+    expect(screen.getByText('Import this area')).toBeTruthy();
+    expect(props.onArea).not.toHaveBeenLastCalledWith(null);
+  });
+
+  it('releases the rectangle tool when loading a saved network', async () => {
+    const onDraw = vi.fn();
+    const onPackage = vi.fn();
+    render(<ImportPanel api={fakeApi()} onPackage={onPackage} onArea={vi.fn()} onDraw={onDraw} />);
+    fireEvent.click(screen.getByText('Draw a rectangle'));
+    fireEvent.click(await screen.findByRole('button', { name: /20 links/ }));
+    await waitFor(() => expect(onPackage).toHaveBeenCalled());
+    expect(onDraw).toHaveBeenLastCalledWith(null);
+  });
+
   it('loads a recent import without importing again', async () => {
     const props = setup();
     fireEvent.click(await screen.findByRole('button', { name: /20 links · 2 signals/ }));

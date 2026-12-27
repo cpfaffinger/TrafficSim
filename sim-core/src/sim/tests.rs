@@ -2406,6 +2406,52 @@ fn a_bus_chained_into_a_roundabout_with_short_ring_links_enters() {
     assert_eq!(s.stats().arrived, 1);
 }
 
+/// Krems, Steiner Donaulände: bus line 701 ends on a 13 m ring link right behind a roundabout entry.
+/// No route link follows that could make up the 14 m the bus asks for, so it stood at the entry for
+/// good and blocked the road behind it. A vehicle whose route ends there leaves the ring again.
+#[test]
+fn a_bus_whose_route_ends_on_a_short_ring_link_enters() {
+    let mut b = NetBuilder::new();
+    let v = 13.9;
+    b.node("W", -300.0, 0.0, NodeControl::Boundary)
+        .node("R", 0.0, 0.0, NodeControl::Roundabout)
+        .node("R2", 18.0, 0.0, NodeControl::Roundabout)
+        .node("P", 0.0, -300.0, NodeControl::Boundary)
+        .node("E", 318.0, 0.0, NodeControl::Boundary)
+        .link("in", "W", "R", 1, v)
+        .link("ring_in", "P", "R", 1, v)
+        .link("ring", "R", "R2", 1, v)
+        .link("out", "R2", "E", 1, v)
+        .connect("e", "in", 0, "ring", 0, Priority::RoundaboutEntry)
+        .connect("g", "ring_in", 0, "ring", 0, Priority::RoundaboutRing)
+        .connect("o", "ring", 0, "out", 0, Priority::RoundaboutRing)
+        .auto_conflicts("R");
+    let bus = VehicleParams {
+        length: 12.0,
+        ..car()
+    };
+    let mut s = sim(&b, quiet());
+    let net = s.network();
+    let ring = net.links[net.link_index("ring").unwrap() as usize].first_lane;
+    assert!(
+        net.seg_length[ring as usize] < bus.length + 2.0,
+        "the ring link is shorter than the bus needs"
+    );
+    let id = s.place_vehicle("in", 0, 200.0, 8.0, "ring", bus).unwrap();
+    while vehicle(&s, id).is_some() {
+        s.step();
+        assert!(s.time < 120.0, "the bus still waits at t = {}", s.time);
+    }
+    assert_eq!(s.stats().arrived, 1);
+    // A vehicle standing on that link still keeps the bus out.
+    let mut s = sim(&b, quiet());
+    s.place_vehicle("ring", 0, 12.0, 0.0, "out", crawler()).unwrap();
+    let id = s.place_vehicle("in", 0, 291.5, 0.0, "ring", bus).unwrap();
+    let c = s.network().connector_index("e").unwrap();
+    let i = prepare(&mut s, id);
+    assert!(!s.exit_space_ok(c, i));
+}
+
 /// #148: Bad Ischl: a road crossing a corner of the imported area enters and leaves it without
 /// joining the network inside; trips generated there had nowhere to go (counted as unroutable).
 /// Road-class demand skips such entries; the rest of the network is unaffected.

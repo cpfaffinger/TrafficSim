@@ -820,7 +820,8 @@ impl Simulation {
     /// lanes of a few metres are common, and a merge into one would otherwise wait forever).
     /// Length and occupied space (vehicle length + 2 m each) of the exit lane of `c`. While that
     /// is shorter than `needed`, the lanes that follow on vehicle `i`'s route count too: two
-    /// roundabout arms a metre apart leave a ring link no vehicle fits on (#120).
+    /// roundabout arms a metre apart leave a ring link no vehicle fits on (#120). Where the route
+    /// ends before that, the length is `needed`: only occupied space keeps the vehicle out.
     fn exit_room(&self, c: u32, i: usize, needed: f64) -> (f64, f64) {
         let net = &self.net;
         let v = &self.vehicles[i];
@@ -844,6 +845,9 @@ impl Simulation {
                 break;
             }
             if route.get(idx).is_none() {
+                // The route ends here (a bus line cut off on a ring link): the vehicle leaves the
+                // network at the end of this lane, so an empty one is long enough for it.
+                len = needed;
                 break;
             }
             let next = super::choose_on_route(net, route, lane, idx, v.params.class.mask());

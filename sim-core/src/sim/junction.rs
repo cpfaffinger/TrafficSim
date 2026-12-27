@@ -866,6 +866,14 @@ impl Simulation {
         let net = &self.net;
         let info = &net.connectors[c as usize];
         let mut needed = self.vehicles[i].params.length + 2.0;
+        // The end of a bus line, where the bus leaves the network: only a vehicle standing in the
+        // way keeps it out.
+        if self.transit_line_end(i, c) {
+            return self.last_on(info.to_lane).is_none_or(|(j, pos)| {
+                let last = &self.vehicles[j as usize];
+                last.speed > 3.0 || pos - last.params.length >= needed
+            });
+        }
         for &j in &self.seg_vehicles[net.connector_segment(c) as usize] {
             needed += self.vehicles[j as usize].params.length + 2.0;
         }

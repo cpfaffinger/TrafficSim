@@ -775,8 +775,9 @@ impl Simulation {
         self.net.signals.states_into(self.time, &mut self.signal_state);
         self.update_actuated();
         self.update_pedestrian_signals();
-        self.spawn();
+        // Buses first; the cars queued at the same entry wait for them (`transit_departing`).
         self.spawn_transit();
+        self.spawn();
         self.lane_change_phase();
         self.junction_phase();
         self.pedestrian_phase();

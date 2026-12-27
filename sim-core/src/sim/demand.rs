@@ -475,8 +475,10 @@ impl Simulation {
                 self.generate(si);
             }
         }
+        let departing = self.transit_departing();
         for qi in 0..self.demand.queues.len() {
             if self.vehicles.len() < self.config.max_vehicles as usize
+                && !departing.contains(&self.demand.queues[qi].link)
                 && let Some(pending) = self.demand.queues[qi].queue.front().cloned()
                 && self.try_insert(self.demand.queues[qi].link, &pending)
             {

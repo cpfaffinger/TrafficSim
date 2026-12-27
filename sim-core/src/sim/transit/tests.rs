@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::SimConfig;
 use crate::network::Network;
+use crate::package::NodeControl;
 use crate::synth::{NetBuilder, TRANSIT_FIXTURE, corridor};
 use crate::transit::{TransitConfig, TransitLineDto, TransitStopDto};
 
@@ -414,4 +415,93 @@ fn a_bus_pulling_out_of_a_bay_while_vehicles_depart_does_not_panic() {
     }
     assert!(served > 0);
     assert!(s.stats().arrived > 100, "{:?}", s.stats());
+}
+
+/// Longest time (s) a departure of the only line waits to enter the network within `max_s`.
+fn longest_start_wait(s: &mut Simulation, max_s: f64) -> f64 {
+    let (mut longest, mut waiting) = (0.0f64, 0.0);
+    for _ in 0..(max_s / s.time_step()) as usize {
+        s.step();
+        waiting = if s.transit_metrics()[0].waiting_to_depart > 0 {
+            waiting + s.time_step()
+        } else {
+            0.0
+        };
+        longest = longest.max(waiting);
+    }
+    longest
+}
+
+/// Krems: at a congested entry the queued cars took every gap and buses waited up to 12 minutes.
+#[test]
+fn buses_enter_before_the_cars_queued_at_the_same_entry() {
+    let net = line_builder(1, &[], 120.0).network();
+    let config = SimConfig {
+        default_demand: Some(3000.0),
+        ..config(20.0, 0.0)
+    };
+    let mut s = sim_on(net, config, 5);
+    let longest = longest_start_wait(&mut s, 900.0);
+    assert!(s.stats().waiting_to_enter > 0, "the entry is congested");
+    assert!(longest < 10.0, "a bus waited {longest} s");
+}
+
+/// Krems, line 701: a line cut off on a ring link shorter than its bus. The bus leaves the network
+/// there, so neither the length nor the space kept for the ring holds it back.
+#[test]
+fn a_bus_may_always_drive_to_the_end_of_its_line() {
+    use crate::package::Priority;
+    let mut b = NetBuilder::new();
+    let v = 13.9;
+    b.node("W", -300.0, 0.0, NodeControl::Boundary)
+        .node("R", 0.0, 0.0, NodeControl::Roundabout)
+        .node("R2", 18.0, 0.0, NodeControl::Roundabout)
+        .node("P", 0.0, -300.0, NodeControl::Boundary)
+        .node("E", 318.0, 0.0, NodeControl::Boundary)
+        .link("in", "W", "R", 1, v)
+        .link("ring_in", "P", "R", 1, v)
+        .link("ring", "R", "R2", 1, v)
+        .link("out", "R2", "E", 1, v)
+        .connect("e", "in", 0, "ring", 0, Priority::RoundaboutEntry)
+        .connect("g", "ring_in", 0, "ring", 0, Priority::RoundaboutRing)
+        .connect("o", "ring", 0, "out", 0, Priority::RoundaboutRing)
+        .auto_conflicts("R");
+    b.package.transit_lines.push(TransitLineDto {
+        id: "t0".into(),
+        line_ref: None,
+        name: None,
+        headway: Some(600.0),
+        links: vec!["in".into(), "ring".into()],
+        stops: vec![],
+    });
+    let net = b.network();
+    let c = net.connector_index("e").unwrap();
+    let start = || {
+        let mut s = sim_on(net.clone(), config(20.0, 0.0), 3);
+        assert!(run_until(&mut s, 700.0, |s| !buses(s).is_empty()));
+        s
+    };
+    let ok = |s: &mut Simulation| {
+        s.rebuild_lists();
+        let i = s
+            .vehicles
+            .iter()
+            .position(|v| v.params.class == VehicleClass::Bus)
+            .unwrap();
+        s.exit_space_ok(c, i)
+    };
+    let car = VehicleParams::for_class(VehicleClass::Car);
+    // A car about to enter the ring needs no space there after the bus has gone.
+    let mut s = start();
+    s.place_vehicle("ring_in", 0, 285.0, 5.0, "out", car).unwrap();
+    assert!(ok(&mut s));
+    let mut s = start();
+    s.place_vehicle("ring", 0, 8.0, 5.0, "out", car).unwrap();
+    assert!(ok(&mut s), "a car driving on makes room");
+    let mut s = start();
+    s.place_vehicle("ring", 0, 8.0, 0.0, "out", car).unwrap();
+    assert!(!ok(&mut s), "a car standing there is in the way");
+    let mut s = start();
+    assert!(run_until(&mut s, 120.0, |s| buses(s).is_empty()));
+    assert_eq!(s.transit_metrics()[0].completed, 1);
 }

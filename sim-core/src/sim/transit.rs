@@ -6,6 +6,10 @@
 //! links as their route (no router), so the regular route machinery (connectors, mandatory lane
 //! changes, junctions) applies.
 //!
+//! The imported area cuts lines off anywhere, even on a roundabout, so both ends of a line are
+//! always open to its buses: they enter before the cars queued at the same entry, and the last link
+//! is long enough for them however short it is (`exit_space_ok`).
+//!
 //! At stops a bus moves to the kerb lane (mandatory lane change on multi-lane links), brakes for
 //! a standing obstacle at the stop position, and once standing within [`STOP_TOLERANCE`] dwells for
 //! `dwellTime` plus a uniform random part from the line's stream. A dwelling bus blocks its lane
@@ -269,6 +273,26 @@ impl Simulation {
                 );
             }
         }
+    }
+
+    /// First links of the lines with a bus waiting to enter: no other vehicle enters there before it,
+    /// or the next car in the queue would take every gap (a car needs less room than a bus).
+    pub(super) fn transit_departing(&self) -> Vec<u32> {
+        self.transit
+            .lines
+            .iter()
+            .filter(|l| !l.queue.is_empty())
+            .map(|l| self.routes[l.route as usize][0])
+            .collect()
+    }
+
+    /// Whether connector `c` takes vehicle `i`, a bus on its line, onto the last link of the line.
+    pub(super) fn transit_line_end(&self, i: usize, c: u32) -> bool {
+        let v = &self.vehicles[i];
+        let route = &self.routes[v.route as usize];
+        self.transit.scheduled(v)
+            && route.last() == Some(&self.net.connectors[c as usize].to_link)
+            && !route[v.route_pos as usize + 1..route.len() - 1].contains(&route[route.len() - 1])
     }
 
     /// Whether vehicle `i` is a bus dwelling at a stop.

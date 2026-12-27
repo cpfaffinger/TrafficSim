@@ -1,26 +1,5 @@
 /* Network editor and scenario UI (Phase 7/8). Shares the tokens of styles.css. */
 
-.scene-side {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 360px;
-  max-width: calc(100% - 20px);
-  max-height: calc(100% - 20px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.scene-side .inspector {
-  position: static;
-  width: auto;
-  max-width: none;
-  max-height: none;
-  overflow: visible;
-}
-
 .editor-panel,
 .draw-panel {
   padding: 10px 14px;
@@ -74,7 +53,7 @@
 }
 
 .segmented button[aria-checked='true'] {
-  background: var(--accent);
+  background: #08766d;
   color: #fff;
 }
 
@@ -85,7 +64,7 @@ button.glyph {
 }
 
 button[aria-pressed='true'] {
-  background: var(--accent);
+  background: #08766d;
   border-color: var(--accent);
   color: #fff;
 }
@@ -404,19 +383,4 @@ textarea[aria-invalid='true'] {
 
 .exports a {
   color: var(--accent);
-}
-
-@media (max-width: 1100px) and (min-width: 761px) {
-  .scene-side {
-    width: 320px;
-    font-size: 13px;
-  }
-}
-
-@media (max-width: 760px) {
-  .scene-side {
-    top: auto;
-    bottom: 10px;
-    max-height: 50%;
-  }
 }

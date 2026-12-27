@@ -25,6 +25,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // Cache the renderer independently of UI releases.
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] } },
+    },
     chunkSizeWarningLimit: 1024,
   },
   test: {

@@ -7,7 +7,7 @@ export function DemoIntro({ error }: { error: string | null }) {
         A small synthetic town (not a real place): a main road with a signalised junction, a pedestrian crossing with
         lights and a zebra crossing, side streets that give way, and residential streets with priority to the right.
       </p>
-      <p className="muted small">Start the simulation below; click vehicles, lanes, junctions and signals to inspect them.</p>
+      <p className="muted small">Press Play and select a vehicle, lane or junction to inspect it.</p>
       {error && <p className="error">{error}</p>}
     </section>
   );

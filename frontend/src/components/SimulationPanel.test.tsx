@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatClock, SimulationPanel, type SimulationPanelProps } from './SimulationPanel';
+import { formatClock, Playback, SimulationPanel, type SimulationPanelProps } from './SimulationPanel';
 
 afterEach(cleanup);
 
@@ -33,7 +33,7 @@ describe('SimulationPanel', () => {
       stats: { time: 1, spawned: 5, arrived: 2, active: 3, waitingToEnter: 1, rerouted: 0, stranded: 0, unroutable: 0, laneChanges: 0, forcedEntries: 0, meanTravelTime: 61.4, meanSpeed: 10 },
       error: 'boom',
     });
-    render(<SimulationPanel {...props} />);
+    render(<><Playback {...props} /><SimulationPanel {...props} /></>);
     fireEvent.click(screen.getByText('Play'));
     fireEvent.click(screen.getByText('Restart'));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '5' } });
@@ -47,6 +47,8 @@ describe('SimulationPanel', () => {
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 150, truckShare: 0.1, seed: 1 });
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 100, truckShare: 0.2, seed: 1 });
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 100, truckShare: 0.1, seed: 7 });
+    // Use one statistics sample even when the latest rendered frame already has 12 vehicles.
+    expect(screen.getByText('3')).toBeTruthy();
     expect(screen.getByText('36.0 km/h')).toBeTruthy();
     expect(screen.getByText('boom')).toBeTruthy();
     expect(screen.getByText('1:02:05')).toBeTruthy();
@@ -54,7 +56,7 @@ describe('SimulationPanel', () => {
 
   it('shows pause while running', () => {
     const props = base({ running: true });
-    render(<SimulationPanel {...props} />);
+    render(<><Playback {...props} /><SimulationPanel {...props} /></>);
     fireEvent.click(screen.getByText('Pause'));
     expect(props.onPause).toHaveBeenCalled();
   });

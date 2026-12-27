@@ -37,12 +37,9 @@ export function formatClock(seconds: number): string {
   return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-/** Playback controls and live statistics of the network simulation (#47). */
-export function SimulationPanel(props: SimulationPanelProps) {
-  const { settings, stats } = props;
+export function Playback(props: Pick<SimulationPanelProps, 'running' | 'ready' | 'speed' | 'onPlay' | 'onPause' | 'onReset' | 'onSpeed' | 'time' | 'error'>) {
   return (
-    <section className="sim-panel" aria-label="Simulation">
-      <h2>Simulation</h2>
+    <div className="playback">
       <div className="sim-buttons">
         {props.running ? (
           <button type="button" onClick={props.onPause} disabled={!props.ready}>
@@ -57,7 +54,7 @@ export function SimulationPanel(props: SimulationPanelProps) {
           Restart
         </button>
         <label>
-          Speed{' '}
+          <span className="visually-hidden">Speed</span>
           <select value={props.speed} onChange={(e) => props.onSpeed(Number(e.target.value))}>
             {SPEEDS.map((s) => (
               <option key={s} value={s}>
@@ -66,7 +63,53 @@ export function SimulationPanel(props: SimulationPanelProps) {
             ))}
           </select>
         </label>
+        <strong>{formatClock(props.time)}</strong>
       </div>
+      {props.error && <p className="error" role="alert">{props.error}</p>}
+    </div>
+  );
+}
+
+export function SimulationPanel(props: Pick<SimulationPanelProps, 'settings' | 'stats' | 'timeOfDay' | 'scenarioName' | 'vehicles' | 'onSettings'>) {
+  const { settings, stats } = props;
+  return (
+    <section className="sim-panel" aria-label="Simulation">
+      <h2>Live statistics</h2>
+      <dl className="highlights">
+        <div><dt>Vehicles</dt><dd>{stats?.active ?? props.vehicles}</dd></div>
+        <div><dt>Mean speed</dt><dd>{stats ? (stats.meanSpeed * 3.6).toFixed(1) + ' km/h' : '–'}</dd></div>
+        <div><dt>Waiting to enter</dt><dd>{stats?.waitingToEnter ?? '–'}</dd></div>
+      </dl>
+      <dl className="stats">
+        {props.timeOfDay !== undefined && props.timeOfDay !== null && (
+          <>
+            <dt>Time of day</dt>
+            <dd>{formatClock(props.timeOfDay % 86400)}</dd>
+          </>
+        )}
+        {stats && (
+          <>
+            <dt>Spawned / arrived</dt>
+            <dd>
+              {stats.spawned} / {stats.arrived}
+            </dd>
+            <dt>Mean travel time</dt>
+            <dd>{stats.meanTravelTime.toFixed(0)} s</dd>
+            {stats.pedestrians && (
+              <>
+                <dt>Pedestrians crossed / waiting</dt>
+                <dd>
+                  {stats.pedestrians.served} / {stats.pedestrians.waiting}
+                </dd>
+                <dt>Pedestrian delay</dt>
+                <dd>{stats.pedestrians.meanDelay.toFixed(0)} s</dd>
+              </>
+            )}
+          </>
+        )}
+      </dl>
+      <h2>Simulation settings</h2>
+      <p className="muted small">Changing these values restarts the simulation.</p>
       <div className="sim-settings">
         <label>
           Demand level (%)
@@ -95,45 +138,8 @@ export function SimulationPanel(props: SimulationPanelProps) {
         </label>
       </div>
       <p className="muted sim-demand-source">
-        {props.scenarioName ? `Demand: scenario “${props.scenarioName}”` : 'Demand: road-class profiles (open a scenario for full demand)'}
+        {props.scenarioName ? `Demand: scenario “${props.scenarioName}”` : 'Demand from road-class profiles'}
       </p>
-      {props.error && <p className="error">{props.error}</p>}
-      <dl className="stats">
-        <dt>Time</dt>
-        <dd>{formatClock(props.time)}</dd>
-        {props.timeOfDay !== undefined && props.timeOfDay !== null && (
-          <>
-            <dt>Time of day</dt>
-            <dd>{formatClock(props.timeOfDay % 86400)}</dd>
-          </>
-        )}
-        <dt>Vehicles</dt>
-        <dd>{props.vehicles}</dd>
-        {stats && (
-          <>
-            <dt>Spawned / arrived</dt>
-            <dd>
-              {stats.spawned} / {stats.arrived}
-            </dd>
-            <dt>Waiting to enter</dt>
-            <dd>{stats.waitingToEnter}</dd>
-            <dt>Mean speed</dt>
-            <dd>{(stats.meanSpeed * 3.6).toFixed(1)} km/h</dd>
-            <dt>Mean travel time</dt>
-            <dd>{stats.meanTravelTime.toFixed(0)} s</dd>
-            {stats.pedestrians && (
-              <>
-                <dt>Pedestrians crossed / waiting</dt>
-                <dd>
-                  {stats.pedestrians.served} / {stats.pedestrians.waiting}
-                </dd>
-                <dt>Pedestrian delay</dt>
-                <dd>{stats.pedestrians.meanDelay.toFixed(0)} s</dd>
-              </>
-            )}
-          </>
-        )}
-      </dl>
     </section>
   );
 }

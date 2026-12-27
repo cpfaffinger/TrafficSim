@@ -1,11 +1,11 @@
 :root {
   color-scheme: light dark;
-  --bg: #f4f5f7;
+  --bg: #f2f6f7;
   --panel: #ffffff;
-  --text: #1c2024;
-  --muted: #60646c;
-  --border: #d9dce1;
-  --accent: #3e63dd;
+  --text: #172b36;
+  --muted: #536874;
+  --border: #d5dfe3;
+  --accent: #08766d;
   --ok: #30a46c;
   --warn: #f5a524;
   --bad: #e5484d;
@@ -19,7 +19,8 @@
     --panel: #1a1d23;
     --text: #eceef1;
     --muted: #9ba1a6;
-    --border: #2b2f36;
+    --border: #37434d;
+    --accent: #56d5bf;
   }
 }
 
@@ -37,6 +38,7 @@ body,
 }
 
 .app {
+  max-height: 100dvh;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -49,8 +51,8 @@ body,
 .app-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 8px 16px;
+  gap: 18px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
@@ -79,19 +81,13 @@ body,
   font-weight: 600;
 }
 
-.ring-view {
-  display: grid;
-  grid-template-columns: 300px 1fr;
-  grid-template-rows: 1fr 180px;
-  grid-template-areas:
-    'panel scene'
-    'panel heatmap';
-  height: 100%;
-}
+
 
 .viewer {
+  position: relative;
   display: grid;
-  grid-template-columns: 320px 1fr;
+  grid-template-columns: clamp(350px, 30vw, 410px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   grid-template-areas: 'panel scene';
   height: 100%;
 }
@@ -234,8 +230,9 @@ body,
   color: inherit;
 }
 
-.header-about {
+.app-header .header-about {
   margin-left: auto;
+  text-decoration: none;
   font-size: 13px;
 }
 
@@ -251,13 +248,6 @@ body,
 }
 
 .inspector {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 340px;
-  max-width: calc(100% - 20px);
-  max-height: calc(100% - 20px);
-  overflow-y: auto;
   padding: 10px 14px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel) 95%, transparent);
@@ -445,21 +435,18 @@ summary:focus-visible {
 
 .panel {
   grid-area: panel;
-  padding: 16px;
+  min-height: 0;
+  min-width: 0;
   border-right: 1px solid var(--border);
   background: var(--panel);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 18px;
 }
 
 .panel h2 {
   margin: 0 0 8px;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
+  font-size: 16px;
+  letter-spacing: -0.02em;
 }
 
 .field {
@@ -490,8 +477,8 @@ button {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: #08766d;
+  border-color: #08766d;
   color: #fff;
 }
 
@@ -570,11 +557,7 @@ dl.stats dd {
   border-radius: 4px;
 }
 
-.legend {
-  height: 10px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #e5484d, #f5a524, #30a46c);
-}
+
 
 .legend-labels {
   display: flex;
@@ -585,66 +568,6 @@ dl.stats dd {
 
 .error {
   color: var(--bad);
-}
-
-@media (max-width: 1100px) and (min-width: 761px) {
-  .inspector {
-    top: auto;
-    bottom: 10px;
-    width: 300px;
-    max-height: 60%;
-    font-size: 13px;
-  }
-}
-
-@media (max-width: 760px) {
-  .app {
-    height: auto;
-    min-height: 100%;
-  }
-
-  /* The scene fills the screen below the header; a strip of the panel stays visible so the page
-     can be scrolled there (touches on the scene move the map, not the page) (#121). */
-  .ring-view {
-    grid-template-columns: 1fr;
-    grid-template-rows: calc(100vh - 260px) 140px auto;
-    grid-template-rows: calc(100svh - 260px) 140px auto;
-    grid-template-areas: 'scene' 'heatmap' 'panel';
-  }
-
-  .viewer {
-    grid-template-columns: 1fr;
-    grid-template-rows: calc(100vh - 120px) auto;
-    grid-template-rows: calc(100svh - 120px) auto;
-    grid-template-areas: 'scene' 'panel';
-  }
-
-  .panel {
-    border-right: none;
-    border-top: 1px solid var(--border);
-  }
-
-  .inspector {
-    top: auto;
-    bottom: 10px;
-    max-height: 45%;
-  }
-
-  /* One row down to ~360 px wide, so the scene keeps its height (#121). */
-  .app-header {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 6px 10px;
-  }
-
-  .app-header h1 {
-    font-size: 16px;
-  }
-
-  .mode-tabs button {
-    padding: 4px 8px;
-    font-size: 13px;
-  }
 }
 
 /* Recent imports: load button with rename/delete actions beside it (#114). */
@@ -858,7 +781,9 @@ dl.stats dd {
 
 /* Compass on the 3D view (#156). */
 .scene-compass {
-  align-self: flex-end;
+  position: absolute;
+  top: 10px;
+  right: 10px;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -890,4 +815,282 @@ dl.stats dd {
   fill: var(--text);
   font-size: 8px;
   font-weight: 700;
+}
+
+/* Workspace navigation and persistent playback. */
+.app-header h1,
+.workspace-nav,
+.tools,
+.sim-buttons {
+  display: flex;
+  align-items: center;
+}
+
+.app-header h1 {
+  gap: 9px;
+  letter-spacing: -0.04em;
+}
+
+.mode-tabs {
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 3px;
+  font-size: 13px;
+}
+
+.mode-tabs button.active {
+  background: var(--panel);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #001c3012;
+}
+
+button:not(:disabled):hover {
+  border-color: var(--accent);
+}
+
+button.primary:hover:not(:disabled),
+.sim-buttons > button:first-child:hover:not(:disabled) {
+  background: #065e58;
+}
+
+.workspace-nav {
+  flex: none;
+  justify-content: space-between;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-nav strong {
+  padding: 14px 6px;
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+
+.tools {
+  flex: 1;
+}
+
+.tools button {
+  flex: 1;
+  padding: 13px 3px;
+  font-weight: 600;
+  color: var(--muted);
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  border-radius: 0;
+}
+
+.tools button[aria-selected="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
+.collapse {
+  display: none;
+}
+
+.tool-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  scrollbar-width: thin;
+  outline-offset: -3px;
+}
+
+.tool-pane > * + * {
+  margin-top: 18px;
+}
+
+.tool-pane > section + section,
+.sim-panel dl + h2 {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.tool-pane :is(input, select, textarea, section, label, form, div) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.panel :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  font: inherit;
+  color: inherit;
+  padding: 7px 8px;
+  background: var(--bg);
+  border-radius: 7px;
+  border: 1px solid var(--border);
+}
+
+input { accent-color: var(--accent); }
+summary { cursor: pointer; }
+.draw-start p { margin: 0 0 8px; }
+.draw-start button { flex: 1; padding-inline: 5px; }
+.result-list { gap: 9px; }
+.result-label { font-weight: 600; }
+.result-category { line-height: 1.5; }
+.recent-actions button { min-width: 35px; min-height: 34px; }
+.recent-actions button[title="Delete"]:hover { color: var(--bad); border-color: currentColor; }
+.recent-list .recent-load { padding: 10px 12px; }
+.recent-list .recent-load:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+
+.playback {
+  flex: none;
+  padding: 12px 16px;
+  background: var(--bg);
+}
+
+.playback .error {
+  max-height: 12vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.sim-buttons { gap: 7px; }
+.sim-buttons strong { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sim-buttons > button { background: var(--panel); min-height: 38px; }
+.sim-buttons > button:first-child {
+  min-width: 84px;
+  background: #08766d;
+  border-color: transparent;
+  color: white;
+  font-weight: 600;
+}
+
+.sim-panel .sim-settings {
+  display: grid;
+  gap: 8px;
+}
+
+.sim-panel .sim-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sim-panel input { width: 7em; }
+.sim-panel dl + h2 { margin-top: 18px; }
+.sim-demand-source { margin-bottom: 0; }
+.highlights {
+  display: grid;
+  grid-template-columns: 0.8fr 1fr 1.1fr;
+  gap: 5px;
+  margin: 12px 0;
+}
+
+.highlights div {
+  padding: 10px 4px;
+  border-radius: 8px;
+  background: var(--bg);
+  text-align: center;
+}
+
+.highlights dt { color: var(--muted); font-size: 12px; }
+.highlights dd {
+  margin: 3px 0 0;
+  font-size: clamp(14px, 4vw, 17px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sim-panel dl.stats { gap: 9px; }
+.sim-panel dd { font-weight: 600; }
+.heatmap-panel .sim-settings { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.legend { gap: 8px; }
+.scene-title {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 130px);
+  padding: 7px 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  border-radius: 8px;
+  background: var(--panel);
+  pointer-events: none;
+}
+
+.scene-title, .camera-pad button, .scene-compass, .start-map-zoom button {
+  box-shadow: 0 2px 6px #00152424;
+}
+
+@media (max-width: 760px) and (orientation: portrait), (max-width: 599px) {
+  .viewer {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 51%;
+    grid-template-areas: 'scene' 'panel';
+  }
+
+  .viewer.compact { grid-template-rows: minmax(0, 1fr) auto; }
+  .compact .tool-pane { display: none; }
+  .panel {
+    border: 0;
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .workspace-nav { padding: 0 7px; }
+  .workspace-nav strong { font-size: 16px; padding-block: 9px; }
+  .tools button { padding: 11px 2px; font-size: 13px; }
+  .collapse { display: grid; place-items: center; padding: 0; width: 36px; height: 36px; font-size: 19px; }
+  .tool-pane { padding: 14px; }
+  .tool-pane > * + * { margin-top: 14px; }
+  .playback { padding: 8px 12px; }
+  .panel .tool-pane :is(select, input:not([type="checkbox"], [type="radio"])) { font-size: 16px; }
+  .tool-pane button { min-height: 38px; }
+  .panel .sim-buttons > button { min-width: 0; padding-inline: 10px; }
+  .sim-buttons { gap: 5px; }
+  .sim-buttons strong { font-size: 13px; }
+}
+
+@media (max-width: 760px), (max-height: 500px) {
+  .app-header { gap: 6px; padding: 6px 9px; }
+  .app-header h1 { font-size: 16px; gap: 5px; }
+  .app-header svg { width: 24px; height: 24px; }
+  .mode-tabs button { padding: 6px; font-size: 12px; }
+  .app-header .header-about { font-size: 12px; }
+  .app-header .status-dot { margin: 0; flex: none; }
+
+  .demand-body { min-height: 100px; }
+}
+
+@media (max-width: 370px) {
+  .app-header svg { display: none; }
+  .app-header { padding-inline: 5px; gap: 4px; }
+  .mode-tabs { gap: 0; padding: 1px; }
+  .mode-tabs button { padding-inline: 4px; }
+  .draw-start button { font-size: 13px; }
+}
+
+@media (min-width: 600px) and (max-width: 760px) and (orientation: landscape) {
+  .viewer { grid-template-columns: 320px minmax(0, 1fr); }
+  .playback { padding: 7px; }
+  .tools button { padding: 8px 2px; }
+}
+
+@media (max-height: 620px) {
+  .camera-pad { display: grid; grid-template-columns: repeat(2, 34px); }
+  .scene-title { max-width: calc(100% - 180px); }
+}
+
+/* Keep the map available for picking demand zones, even on narrow screens. */
+.viewer .demand-editor {
+  grid-area: panel;
+  inset: 0;
+  height: auto;
+  width: min(540px, 60vw);
+  overflow: auto;
+  border-radius: 0;
+  background: var(--panel);
+}
+
+.viewer:has(.demand-editor) .panel { visibility: hidden; }
+
+@media (max-width: 760px) and (orientation: portrait), (max-width: 599px) {
+  .viewer .demand-editor { width: 100%; }
 }

@@ -115,7 +115,7 @@ export class NetworkScene {
   private readonly routeGroup = new THREE.Group();
   /** Vehicle the camera follows (#130). */
   private followed: number | null = null;
-  private readonly clock = new THREE.Clock();
+  private readonly clock = new THREE.Timer();
   private frameHandle = 0;
   private dirty = true;
   private meshes: NetworkMeshes | null = null;
@@ -485,6 +485,7 @@ export class NetworkScene {
 
   dispose(): void {
     cancelAnimationFrame(this.frameHandle);
+    this.clock.dispose();
     this.simulation.dispose();
     this.crossings.dispose();
     this.signs.clear();
@@ -637,6 +638,7 @@ export class NetworkScene {
 
   private animate = (): void => {
     this.frameHandle = requestAnimationFrame(this.animate);
+    this.clock.update();
     const dt = Math.min(this.clock.getDelta(), 0.1);
     if (this.controls.update(dt)) this.dirty = true;
     this.applyLod(false);

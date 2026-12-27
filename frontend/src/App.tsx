@@ -11,6 +11,7 @@ import { BUILD_ID, isOutdated, VERSION_CHECK_MS } from './lib/version';
 
 export function App() {
   const api = useMemo(() => new ApiClient(), []);
+  const [dirty, setDirty] = useState(false);
   const [mode, setMode] = useState<AppMode>('network');
   const [status, setStatus] = useState<BackendStatus | 'unknown'>('unknown');
   const [version, setVersion] = useState<string | null>(null);
@@ -70,11 +71,26 @@ export function App() {
   );
   const closeAbout = useCallback(() => setAboutOpen(false), []);
 
+  function changeMode(next: AppMode) {
+    if (mode === next) return true;
+    if (dirty && !window.confirm('Switch modes and discard unsaved changes?')) return false;
+    setDirty(false);
+    setMode(next);
+    return true;
+  }
+
   return (
     <div className="app">
       <header className="app-header">
-        <h1>TrafficSim</h1>
-        <ModeTabs mode={mode} onChange={setMode} />
+        <h1>
+          <svg aria-hidden="true" viewBox="0 0 32 32" width="30" height="30">
+            <rect width="32" height="32" rx="9" fill="#087e75" />
+            <path d="M6 26C6 13 17 18 17 6M15 26C15 16 26 19 26 6" fill="none" stroke="white" strokeWidth="3" />
+            <path d="M10.5 26C10.5 14 21.5 18 21.5 6" fill="none" stroke="white" strokeDasharray="3 3" />
+          </svg>
+          TrafficSim
+        </h1>
+        <ModeTabs mode={mode} onChange={changeMode} />
         <button type="button" className="link-button header-about" aria-label="About and sources" onClick={() => setAboutOpen(true)}>
           About
         </button>
@@ -83,7 +99,7 @@ export function App() {
       {outdated && <UpdateBanner onReload={() => window.location.reload()} />}
       <main className="app-main" id={`panel-${mode}`} role="tabpanel" aria-labelledby={`tab-${mode}`}>
         {mode === 'network' ? (
-          <NetworkViewer key="network" api={api} onAttributions={setViewerAttributions} shareToken={shareToken} onSources={() => setAboutOpen(true)} />
+          <NetworkViewer key="network" onDirty={setDirty} api={api} onAttributions={setViewerAttributions} shareToken={shareToken} onSources={() => setAboutOpen(true)} />
         ) : (
           <NetworkViewer key="demo" demo api={api} onAttributions={setViewerAttributions} onSources={() => setAboutOpen(true)} />
         )}

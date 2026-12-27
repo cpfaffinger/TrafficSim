@@ -9,7 +9,7 @@ const MODES: { id: AppMode; label: string }[] = [
 
 export interface ModeTabsProps {
   mode: AppMode;
-  onChange: (mode: AppMode) => void;
+  onChange: (mode: AppMode) => boolean | void;
 }
 
 /** Accessible tab list (arrow keys move between tabs). */
@@ -18,7 +18,8 @@ export function ModeTabs({ mode, onChange }: ModeTabsProps) {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const i = MODES.findIndex((m) => m.id === mode);
     const next = MODES[(i + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length]!;
-    onChange(next.id);
+    e.preventDefault();
+    if (onChange(next.id) === false) return;
     document.getElementById(`tab-${next.id}`)?.focus();
   };
   return (

@@ -41,6 +41,9 @@ export function useNetworkSimulation(
     clientRef.current = client;
     setReady(false);
     setRunning(false);
+    setTime(0);
+    setTimeOfDay(null);
+    setVehicles(0);
     setStats(null);
     setError(null);
     setVehicle(null);

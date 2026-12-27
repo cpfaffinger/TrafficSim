@@ -3,7 +3,8 @@ import { ScenarioClient, type Scenario } from '../api/scenarioClient';
 import { ImportPanel, type ViewerApi } from '../components/ImportPanel';
 import { InspectorPanel } from '../components/InspectorPanel';
 import { NetworkSummaryPanel } from '../components/NetworkSummaryPanel';
-import { SimulationPanel, type SimulationSettings } from '../components/SimulationPanel';
+import { WorkspaceTabs, type Tool } from '../components/WorkspaceTabs';
+import { Playback, SimulationPanel, type SimulationSettings } from '../components/SimulationPanel';
 import { DataBasisPanel, type ActivityAnalysis } from '../components/DataBasisPanel';
 import { DemandEditorHost } from '../demand/DemandEditorHost';
 import { ViewToolbar } from '../components/ViewToolbar';
@@ -39,6 +40,7 @@ import '../editor/editor.css';
 
 export interface NetworkViewerProps {
   api: ViewerApi;
+  onDirty?: (dirty: boolean) => void;
   onAttributions: (attributions: string[]) => void;
   /** Opens a shared scenario read-only (#76): no import and no edit tools. */
   shareToken?: string | null;
@@ -52,7 +54,15 @@ export interface NetworkViewerProps {
 const language = () => (typeof navigator !== 'undefined' ? navigator.language.slice(0, 2) : undefined);
 
 /** Network viewer and editor: import panel, 3D scene, inspector, scenarios and edit tools (glue only; logic lives in lib/, network/, editor/). */
-export function NetworkViewer({ api, onAttributions, shareToken = null, scenarioClient, onSources, demo = false }: NetworkViewerProps) {
+export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null, scenarioClient, onSources, demo = false }: NetworkViewerProps) {
+  const [tool, setTool] = useState<Tool>('map');
+  const [compact, setCompact] = useState(false);
+  const [networkName, setNetworkName] = useState('');
+  const demandVisible = useRef(false);
+  const openTool = useCallback((next: Tool) => {
+    setTool(next);
+    setCompact(false);
+  }, []);
   const sceneHost = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<NetworkScene | null>(null);
   const [pkg, setPkg] = useState<NetworkPackage | null>(null);
@@ -70,6 +80,9 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const [simSettings, setSimSettings] = useState<SimulationSettings>({ demandScale: 100, truckShare: 0.08, seed: 1 });
   const [analysis, setAnalysis] = useState<ActivityAnalysis | null>(null);
   const [demandOpen, setDemandOpen] = useState(false);
+  useEffect(() => {
+    demandVisible.current = demandOpen;
+  }, [demandOpen]);
   const [demandDirty, setDemandDirty] = useState(false);
   // An area preview hides the start map (#140); an outline drawn without a search stays on it (#142).
   const [previewing, setPreviewing] = useState(false);
@@ -88,11 +101,13 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
     if (!sceneHost.current) return;
     const scene = new NetworkScene(sceneHost.current, {
       onPick: (t) => {
+        if (t && !demandVisible.current) openTool('edit');
         setTarget(t);
         setVehicleId(null);
       },
       onPickVehicle: (id) => {
         setTarget(null);
+        if (id !== null && !demandVisible.current) openTool('edit');
         setVehicleId(id);
       },
       onBasemap: (status, attribution) => setBasemap((b) => ({ status, attribution: attribution ?? (status === 'ready' ? b.attribution : null) })),
@@ -102,7 +117,7 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
       scene.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [openTool]);
 
   useEffect(() => sceneRef.current?.setTunnelsVisible(showTunnels), [showTunnels]);
   useEffect(() => sceneRef.current?.setBasemapVisible(showBasemap), [showBasemap]);
@@ -148,7 +163,8 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const openScenario = editor.session.scenario;
   // The open scenario, or the shared one read-only.
   const demandScenario = readOnly ? sharedScenario : openScenario;
-  const dirty = editor.session.dirty || demandDirty;
+  const dirty = editor.session.dirty || demandDirty || editor.draft.points.length > 0;
+  useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
   useEffect(() => {
     if (!demandDirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -265,23 +281,33 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const baselineForAnalysis = pkg?.baselineId ?? null;
   useEffect(() => {
     setAnalysis(null);
-    if (!baselineForAnalysis || !api.getNetwork) return;
+    setNetworkName('');
+    if (demo || !baselineForAnalysis || !api.getNetwork) return;
     const controller = new AbortController();
     api
       .getNetwork(baselineForAnalysis, controller.signal)
-      .then((n) => setAnalysis((n.analysis as ActivityAnalysis | undefined) ?? null))
+      .then((n) => {
+        if (controller.signal.aborted) return;
+        setAnalysis((n.analysis as ActivityAnalysis | undefined) ?? null);
+        setNetworkName(n.name ?? '');
+      })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [api, baselineForAnalysis]);
+  }, [api, baselineForAnalysis, demo]);
+  const { cancel: cancelDraft } = editor.draft;
   const { startBaseline } = editor.session;
 
   const onPackage = useCallback(
     (p: NetworkPackage) => {
-      if (!confirmDiscard(dirty, (m) => window.confirm(m))) return;
+      if (!confirmDiscard(dirty, (m) => window.confirm(m))) return false;
+      cancelDraft();
+      setDemandOpen(false);
+      setDemandDirty(false);
+      openTool('run');
       showPackage(p, false);
       if (p.baselineId) startBaseline(p, p.baselineId);
     },
-    [showPackage, startBaseline, dirty],
+    [showPackage, startBaseline, dirty, openTool, cancelDraft],
   );
   const onSharedPackage = useCallback((p: NetworkPackage) => showPackage(p, false), [showPackage]);
 
@@ -300,15 +326,19 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   }, []);
   const onDraw = useCallback((handler: ((point: LonLat) => void) | null) => {
     setDrawHandler(() => handler);
+  }, []);
+  useEffect(() => {
+    if (tool !== 'map' || demandOpen) return;
     sceneRef.current?.setClickHandler(
-      handler
+      drawHandler
         ? (click) => {
-            if (click.geo) handler(click.geo);
+            if (click.geo) drawHandler(click.geo);
             return true;
           }
         : null,
     );
-  }, []);
+    return () => sceneRef.current?.setClickHandler(null);
+  }, [drawHandler, tool, pkg, demandOpen]);
 
   const closeInspector = useCallback(() => {
     setTarget(null);
@@ -319,79 +349,123 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
   const editing = !readOnly && editor.session.baselineId !== null;
   const drawing = editing && editor.mode === 'draw';
 
+  function changeTool(next: Tool) {
+    if (next !== 'edit' && drawing) editor.setMode('select');
+    openTool(next);
+  }
+
+  // Keep the forms mounted so switching tabs preserves inputs and scroll positions.
+  const pane = (id: Tool) => ({
+    className: 'tool-pane',
+    hidden: tool !== id,
+    ...(pkg ? { role: 'tabpanel', id: 'pane-' + id, 'aria-labelledby': 'tool-' + id, tabIndex: 0 } : {}),
+  });
+
   return (
-    <div className="viewer">
-      <aside className="panel">
-        {readOnly ? (
-          <SharedScenarioPanel api={scenarios} token={shareToken} onPackage={onSharedPackage} onScenario={setSharedScenario} onShowDemand={showSharedDemand} />
-        ) : demo ? (
-          <DemoIntro error={demoError} />
-        ) : (
-          <ImportPanel
-            api={api}
-            onArea={onArea}
-            onDraw={onDraw}
-            onPackage={onPackage}
-            onGeocoderAttribution={setGeocoderAttribution}
-            language={language()}
-          />
-        )}
-        <ViewToolbar
-          showBasemap={showBasemap}
-          showTunnels={showTunnels}
-          basemapStatus={basemap.status}
-          canReset={pkg !== null}
-          onShowBasemap={setShowBasemap}
-          onShowTunnels={setShowTunnels}
-          showTerrain={showTerrain}
-          onShowTerrain={pkg?.terrain ? setShowTerrain : undefined}
-          onReset={() => sceneRef.current?.resetView()}
-        />
-        {pkg && <NetworkSummaryPanel pkg={pkg} />}
-        {pkg && analysis && <DataBasisPanel analysis={analysis} />}
+    <div className={compact ? 'viewer compact' : 'viewer'}>
+      <aside className="panel" aria-label="Network tools">
         {pkg && (
-          <SimulationPanel
-            running={sim.running}
-            ready={sim.ready}
-            speed={sim.speed}
-            settings={simSettings}
-            stats={sim.stats}
-            time={sim.time}
-            timeOfDay={sim.timeOfDay}
-            scenarioName={demandScenario?.name ?? null}
-            vehicles={sim.vehicles}
-            error={sim.error}
-            onPlay={sim.play}
-            onPause={sim.pause}
-            onReset={sim.restart}
-            onSpeed={sim.setSpeed}
-            onSettings={setSimSettings}
-          />
+          <Playback running={sim.running} ready={sim.ready} speed={sim.speed} time={sim.time} error={sim.error}
+            onPlay={sim.play} onPause={sim.pause} onReset={sim.restart} onSpeed={sim.setSpeed} />
         )}
-        {pkg && (
-          <HeatmapPanel
-            enabled={heat.enabled}
-            metric={heat.metric}
-            smooth={heat.smooth}
-            range={heat.range}
-            bucket={heat.bucket}
-            live={heat.live}
-            replaying={heat.replaying}
-            timeOfDay={heat.timeOfDay}
-            onEnabled={heat.setEnabled}
-            onMetric={heat.setMetric}
-            onSmooth={heat.setSmooth}
-            onBucket={heat.setBucket}
-            onLive={heat.goLive}
-            onReplay={heat.replay}
-            comparing={heat.diff?.label ?? null}
-            onExitCompare={() => heat.setDiff(null)}
-          />
-        )}
-        {editing && (
-          <>
-            <EditorToolbar session={editor.session} mode={editor.mode} onMode={editor.setMode} onSave={() => void editor.session.save()} />
+        <div className="workspace-nav">
+          {pkg ? <WorkspaceTabs active={tool} editing={editing} onChange={changeTool} /> : (
+            <strong>{demo ? 'Demo town' : readOnly ? 'Shared scenario' : 'Road networks'}</strong>
+          )}
+          <button type="button" className="collapse" aria-expanded={!compact}
+            aria-label={compact ? 'Show tools' : 'Expand map'} onClick={() => setCompact(!compact)}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d={compact ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'} />
+            </svg>
+          </button>
+        </div>
+        <div {...pane('map')}>
+          {readOnly ? (
+            <SharedScenarioPanel api={scenarios} token={shareToken} onPackage={onSharedPackage} onScenario={setSharedScenario} onShowDemand={showSharedDemand} />
+          ) : demo ? (
+            <DemoIntro error={demoError} />
+          ) : (
+            <ImportPanel
+              api={api}
+              onArea={onArea}
+              onDraw={onDraw}
+              onPackage={onPackage}
+              onGeocoderAttribution={setGeocoderAttribution}
+              language={language()}
+            />
+          )}
+          {pkg && <NetworkSummaryPanel pkg={pkg} />}
+          {pkg && analysis && <DataBasisPanel analysis={analysis} />}
+        </div>
+        <div {...pane('run')}>
+          {pkg && (
+            <SimulationPanel
+              settings={simSettings}
+              stats={sim.stats}
+              timeOfDay={sim.timeOfDay}
+              scenarioName={demandScenario?.name ?? null}
+              vehicles={sim.vehicles}
+              onSettings={setSimSettings}
+            />
+          )}
+          {editing && (
             <ScenarioPanel api={scenarios} session={{ ...editor.session, dirty }} onEditDemand={() => setDemandOpen(true)} />
+          )}
+        </div>
+        <div {...pane('view')}>
+          {pkg && (
+            <HeatmapPanel
+              enabled={heat.enabled}
+              metric={heat.metric}
+              smooth={heat.smooth}
+              range={heat.range}
+              bucket={heat.bucket}
+              live={heat.live}
+              replaying={heat.replaying}
+              timeOfDay={heat.timeOfDay}
+              onEnabled={heat.setEnabled}
+              onMetric={heat.setMetric}
+              onSmooth={heat.setSmooth}
+              onBucket={heat.setBucket}
+              onLive={heat.goLive}
+              onReplay={heat.replay}
+              comparing={heat.diff?.label ?? null}
+              onExitCompare={() => heat.setDiff(null)}
+            />
+          )}
+          <ViewToolbar
+            showBasemap={showBasemap}
+            showTunnels={showTunnels}
+            basemapStatus={basemap.status}
+            canReset={pkg !== null}
+            onShowBasemap={setShowBasemap}
+            onShowTunnels={setShowTunnels}
+            showTerrain={showTerrain}
+            onShowTerrain={pkg?.terrain ? setShowTerrain : undefined}
+            onReset={() => sceneRef.current?.resetView()}
+          />
+        </div>
+        <div {...pane('edit')}>
+          {editing && (
+            <EditorToolbar session={editor.session} mode={editor.mode} onMode={editor.setMode} onSave={() => void editor.session.save()} />
+          )}
+          {!drawing && !shownModel && <p className="muted">Select a vehicle, road or junction on the map to inspect it.</p>}
+          {drawing && <DrawRoadPanel draft={editor.draft} onFinish={editor.finishRoad} />}
+          {editing && !drawing && index && (
+            <EditorPanel index={index} target={target} session={editor.session} scope={editor.scope} onScope={editor.setScope} />
+          )}
+          {pkg && (
+            <InspectorPanel
+              model={shownModel}
+              onClose={closeInspector}
+              onDebug={sim.ready && selection ? () => void downloadDebug() : undefined}
+              actions={vehicleActions}
+            />
+          )}
+        </div>
+        {editing && (
+          <div {...pane('results')}>
+            {!openScenario && <p className="muted">Open a scenario in Run to save simulation results.</p>}
             {openScenario && (
               <RunsPanel
                 api={scenarios}
@@ -404,44 +478,33 @@ export function NetworkViewer({ api, onAttributions, shareToken = null, scenario
             {pkg && editor.session.baselineId && (
               <ComparePanel key={editor.session.baselineId} api={scenarios} baselineId={editor.session.baselineId} pkg={pkg} onDiff={heat.setDiff} refreshKey={runsVersion} />
             )}
-          </>
+          </div>
         )}
       </aside>
       <div className="scene-wrap">
         <div className="scene" ref={sceneHost} />
         {!pkg && !previewing && !readOnly && !demo && <StartMap ring={startRing} onPick={startRing ? drawHandler : null} />}
-        {(pkg || previewing) && <SceneCameraPad scene={() => sceneRef.current} />}
-        {onSources && <SceneCredit onSources={onSources} />}
-        {pkg && demandOpen && demandScenario && (
-          <DemandEditorHost
-            scenario={demandScenario}
-            pkg={pkg}
-            sceneRef={sceneRef}
-            target={target}
-            readOnly={readOnly}
-            onSave={readOnly ? undefined : saveDemand}
-            onClose={() => setDemandOpen(false)}
-            onDirty={setDemandDirty}
-          />
-        )}
         {(pkg || previewing) && (
-          <div className="scene-side">
+          <>
+            <SceneCameraPad scene={() => sceneRef.current} />
             <SceneCompass scene={() => sceneRef.current} />
-            {drawing && <DrawRoadPanel draft={editor.draft} onFinish={editor.finishRoad} />}
-            {editing && !drawing && index && (
-              <EditorPanel index={index} target={target} session={editor.session} scope={editor.scope} onScope={editor.setScope} />
-            )}
-            {pkg && (
-              <InspectorPanel
-                model={shownModel}
-                onClose={closeInspector}
-                onDebug={sim.ready && selection ? () => void downloadDebug() : undefined}
-                actions={vehicleActions}
-              />
-            )}
-          </div>
+          </>
         )}
+        {pkg && <div className="scene-title">{demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network'}</div>}
+        {onSources && (pkg || previewing || demo || readOnly) && <SceneCredit onSources={onSources} />}
       </div>
+      {pkg && demandOpen && demandScenario && (
+        <DemandEditorHost
+          scenario={demandScenario}
+          pkg={pkg}
+          sceneRef={sceneRef}
+          target={target}
+          readOnly={readOnly}
+          onSave={readOnly ? undefined : saveDemand}
+          onClose={() => setDemandOpen(false)}
+          onDirty={setDemandDirty}
+        />
+      )}
     </div>
   );
 }

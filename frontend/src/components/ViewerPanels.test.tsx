@@ -71,6 +71,13 @@ describe('attribution and legal', () => {
 });
 
 describe('ModeTabs', () => {
+  it('keeps focus on the active mode when a change is declined', () => {
+    render(<ModeTabs mode="network" onChange={() => false} />);
+    const tab = screen.getByRole('tab', { name: 'Network viewer' });
+    tab.focus();
+    fireEvent.keyDown(tab, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tab);
+  });
   it('switches modes by click and arrow keys', () => {
     const onChange = vi.fn();
     render(<ModeTabs mode="network" onChange={onChange} />);

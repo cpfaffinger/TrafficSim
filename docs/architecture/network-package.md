@@ -160,7 +160,9 @@ A movement from the end of one lane to the start of another through a node.
 
 Outside green and amber a group is red. Permissive movements (e.g. left turns during the opposing
 green) carry `priority = signal` and list the opposing through connectors in `conflicts`; the
-simulation yields on conflicts even when green.
+simulation yields on conflicts even when green. Groups of one controller may overlap: where a single
+lane enters from the side, an approach with a left-turn lane keeps green for 13 s after several lanes of oncoming
+traffic have stopped (group `g2`).
 
 ## TransitLine
 

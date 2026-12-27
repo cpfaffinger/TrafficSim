@@ -376,7 +376,11 @@ public static class CrossingRule
             if (best is null && skippedAlways && _signalByNode.TryGetValue(node.Id, out var s))
             {
                 // Only always-green movements run across the leg: pedestrians walk while the leg's own traffic is red.
-                best = s.Groups.Select(g => g.Id).FirstOrDefault(g => g != own && !AlwaysGreen(node, g));
+                var ownGreen = s.Groups.FirstOrDefault(g => g.Id == own)?.Green ?? [];
+                best = s.Groups
+                    .Where(g => g.Id != own && !AlwaysGreen(node, g.Id) && !g.Green.Any(a => ownGreen.Any(b => a.Start < b.End && b.Start < a.End)))
+                    .Select(g => g.Id)
+                    .FirstOrDefault();
             }
 
             return best == own ? null : best;

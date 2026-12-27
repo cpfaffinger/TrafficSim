@@ -18,6 +18,9 @@ public sealed class CompilerOptions
 
     public double AllRedSeconds { get; init; } = 2;
 
+    /// <summary>Green for left turners from their own lane after the oncoming traffic has stopped.</summary>
+    public double LeftTurnGreenSeconds { get; init; } = 13;
+
     /// <summary>
     /// Signal nodes linked by roads up to this long belong to one junction (dual carriageways, slip roads) and
     /// run one coordinated plan (#117).

@@ -1691,7 +1691,8 @@ public static class NetworkCompiler
         /// Fixed-time plans, one controller per signal node. Signal nodes linked by short roads form one junction
         /// (#117: OSM has a signal node on each carriageway of a dual carriageway): they share the phase axis, so a
         /// movement passing several of them is green at all of them, and the movements out of links too short to
-        /// wait on are green whenever a movement into them is.
+        /// wait on are green whenever a movement into them is. Left-turn lanes may get green beyond the oncoming
+        /// traffic (<see cref="LeftTurnPhase"/>).
         /// </summary>
         private void BuildSignalPlans()
         {
@@ -1703,6 +1704,7 @@ public static class NetworkCompiler
             var axes = new Dictionary<string, Vec3>(StringComparer.Ordinal);
             var groupOfLink = new Dictionary<string, int>(StringComparer.Ordinal);
             var plans = new List<(GraphNode G, double Cycle, List<SignalGroup> Groups, Dictionary<string, int> GroupOf)>();
+            var entries = new Dictionary<string, List<(Link Link, int Axis)>>(StringComparer.Ordinal);
             foreach (var g in signalNodes)
             {
                 var node = g.Node!;
@@ -1727,8 +1729,25 @@ public static class NetworkCompiler
                     return angle <= 45 || angle >= 135 ? 0 : 1;
                 });
 
-                var cycle = options.SignalCycleSeconds;
-                var groups = new List<SignalGroup>();
+                if (!entries.TryGetValue(root, out var rootEntries))
+                {
+                    entries[root] = rootEntries = [];
+                }
+
+                rootEntries.AddRange(approaches.Where(l => !internalLink(l)).Select(l => (l, groupOf[l.Id])));
+                plans.Add((g, options.SignalCycleSeconds, [], groupOf));
+            }
+
+            var leftTurns = entries
+                .Where(e => !signalNodes.Any(n => cluster[n.Node!.Id] == e.Key && n.OsmId is { } id && overrides.SignalPlans.ContainsKey(id)))
+                .ToDictionary(e => e.Key, e => LeftTurnPhase(e.Value), StringComparer.Ordinal);
+            for (var i = 0; i < plans.Count; i++)
+            {
+                var (g, cycle, groups, groupOf) = plans[i];
+                var node = g.Node!;
+                var approaches = g.Incoming.Where(l => groupOf.ContainsKey(l.Id)).ToList();
+                var root = cluster[node.Id];
+                var clustered = signalNodes.Count(n => cluster[n.Node!.Id] == root) > 1;
                 var used = groupOf.Values.Distinct().Order().ToList();
                 if (g.OsmId is { } osmId && overrides.SignalPlans.TryGetValue(osmId, out var plan))
                 {
@@ -1755,6 +1774,28 @@ public static class NetworkCompiler
                         groupOf[key] = 0;
                     }
                 }
+                else if (leftTurns.GetValueOrDefault(root) is { } left)
+                {
+                    // The oncoming traffic stops first, the approach with the left turners goes on until the end.
+                    var clearance = options.AmberSeconds + options.AllRedSeconds;
+                    var phase = (cycle - options.LeftTurnGreenSeconds - (3 * clearance)) / 2;
+                    var start = 0.0;
+                    var longGreen = new GreenInterval(0, 0);
+                    for (var axis = 0; axis < 2; axis++)
+                    {
+                        var end = start + phase;
+                        groups.Add(new SignalGroup($"{node.Id}:g{(axis == 0 ? "0" : "1")}", [new GreenInterval(start, end)], options.AmberSeconds));
+                        if (axis == left.Axis)
+                        {
+                            end += clearance + options.LeftTurnGreenSeconds;
+                            longGreen = new GreenInterval(start, end);
+                        }
+
+                        start = end + clearance;
+                    }
+
+                    groups.Add(new SignalGroup($"{node.Id}:g2", [longGreen], options.AmberSeconds));
+                }
                 else
                 {
                     var phase = (cycle - (2 * (options.AmberSeconds + options.AllRedSeconds))) / 2;
@@ -1768,8 +1809,12 @@ public static class NetworkCompiler
                     groupOfLink[link] = group;
                 }
 
-                plans.Add((g, cycle, groups, groupOf));
+                plans[i] = (g, cycle, groups, groupOf);
             }
+
+            // Lanes that go on after the oncoming traffic has stopped, with the group the left-turn phase adds.
+            const int longGroup = 2;
+            var longLanes = leftTurns.Values.Where(p => p is not null).SelectMany(p => p!.Value.Lanes).ToHashSet();
 
             // Movements out of short links inside a junction follow the movements into them (#117): one phase, or
             // a group that is always green when the link is fed in both phases.
@@ -1784,7 +1829,7 @@ public static class NetworkCompiler
                     var from = _linkById[c.FromLink];
                     if (cluster.TryGetValue(link.From, out var r) && r == root && groupOfLink.TryGetValue(from.Id, out var group))
                     {
-                        result.Add(group);
+                        result.Add(longLanes.Contains((from.Id, c.FromLane)) ? longGroup : group);
                     }
                     else if (depth > 0 && !cluster.ContainsKey(link.From) && from.Length < options.SignalChainMetres)
                     {
@@ -1822,13 +1867,53 @@ public static class NetworkCompiler
 
                 foreach (var c in byNode[node.Id])
                 {
-                    var group = groupOf.GetValueOrDefault(c.FromLink);
+                    var group = longLanes.Contains((c.FromLink, c.FromLane)) ? longGroup : groupOf.GetValueOrDefault(c.FromLink);
                     c.SignalGroup = group == always ? $"{node.Id}:ga" : $"{node.Id}:g{group.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
                 }
 
                 var offset = g.OsmId is { } oid && overrides.SignalPlans.TryGetValue(oid, out var p2) ? p2.Offset : 0;
                 _signals.Add(new SignalController(node.Id, cycle, offset, groups));
             }
+        }
+
+        /// <summary>
+        /// The axis and lanes of a junction that keep green after the oncoming traffic has stopped, or null: left
+        /// turners with a lane of their own rarely find a gap in oncoming traffic of several lanes. The time comes
+        /// from the oncoming traffic and the side road, so it is only taken where a single lane enters from
+        /// the side: with more of them (measured in Krems) or none (Innsbruck) the network as a whole lost traffic.
+        /// </summary>
+        private (int Axis, HashSet<(string Link, int Lane)> Lanes)? LeftTurnPhase(List<(Link Link, int Axis)> entries)
+        {
+            var lanesOf = entries.ToDictionary(
+                e => e.Link.Id,
+                e => _connectors.Where(c => c.FromLink == e.Link.Id).ToLookup(c => c.FromLane),
+                StringComparer.Ordinal);
+            static bool TurnsLeft(Connector c) => c.Turn is Turn.Left or Turn.SharpLeft or Turn.Reverse;
+            int OncomingLanes(Link link, int axis) => entries
+                .Where(e => e.Link != link && e.Axis == axis
+                    && Math.Abs(Polyline.SignedAngle(Polyline.Direction(link.Geometry, atEnd: true), Polyline.Direction(e.Link.Geometry, atEnd: true))) >= 135)
+                .Sum(e => lanesOf[e.Link.Id].Count(lane => lane.Any(c => !TurnsLeft(c))));
+
+            for (var axis = 0; axis < 2; axis++)
+            {
+                if (entries.Where(e => e.Axis != axis).Sum(e => e.Link.Lanes.Count) != 1)
+                {
+                    continue;
+                }
+
+                var turning = entries
+                    .Where(e => e.Axis == axis && OncomingLanes(e.Link, axis) >= 2)
+                    .Select(e => (e.Link, Left: lanesOf[e.Link.Id].Where(lane => lane.All(TurnsLeft)).Select(lane => lane.Key).ToList()))
+                    .Where(t => t.Left.Count > 0 && t.Left.Count < lanesOf[t.Link.Id].Count)
+                    .ToList();
+                if (turning.Count > 0)
+                {
+                    // With left turners on one side only, the other lanes beside them can go on as well.
+                    return (axis, turning.SelectMany(t => (turning.Count == 1 ? lanesOf[t.Link.Id].Select(lane => lane.Key) : t.Left).Select(lane => (t.Link.Id, lane))).ToHashSet());
+                }
+            }
+
+            return null;
         }
 
         /// <summary>

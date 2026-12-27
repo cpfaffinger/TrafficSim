@@ -214,6 +214,79 @@ public class NetworkCompilerTests
         }
     }
 
+    /// <summary>
+    /// A main road (E-W, two lanes per direction) with a left-turn lane for eastbound traffic into a side road
+    /// whose approach has <paramref name="sideLanes"/> lanes.
+    /// </summary>
+    private static RoadNetwork LeftTurnLane(int sideLanes, CompilerOverrides? overrides = null)
+    {
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0, ("highway", "traffic_signals")).Node(3, 200, 0).Node(4, 0, 200)
+            .Way(10, [1, 2], ("highway", "primary"), ("lanes", "5"), ("lanes:forward", "3"), ("lanes:backward", "2"), ("turn:lanes:forward", "left|through|through"))
+            .Way(11, [2, 3], ("highway", "primary"), ("lanes", "4"))
+            .Way(12, [4, 2], ("highway", "secondary"), ("lanes", $"{sideLanes + 1}"), ("lanes:forward", $"{sideLanes}"), ("lanes:backward", "1"));
+        return NetworkCompiler.Compile(b.Build(), b.Area(), overrides: overrides);
+    }
+
+    [Fact]
+    public void A_left_turn_lane_gets_green_after_the_oncoming_traffic_has_stopped()
+    {
+        // Krems, B3: left turners only found gaps in the oncoming traffic of two lanes, one vehicle per cycle.
+        var net = LeftTurnLane(sideLanes: 1);
+        var signal = Assert.Single(net.Signals);
+        HashSet<int> Green(long way, Turn turn)
+        {
+            var link = net.Links.Single(l => l.OsmWayId == way && l.To == signal.NodeId);
+            return GreenSeconds(net, net.Connectors.First(c => c.FromLink == link.Id && c.Turn == turn).SignalGroup!);
+        }
+
+        var left = Green(10, Turn.Left);
+        var oncoming = Green(11, Turn.Through);
+        var side = Green(12, Turn.Left);
+        Assert.True(oncoming.IsProperSubsetOf(left));
+        Assert.Equal(13, left.Count(t => t >= oncoming.Max() + 1 + 3 + 2));
+        Assert.Equal(left, Green(10, Turn.Through)); // nothing stops the rest of the approach
+        Assert.Equal(oncoming.Count, side.Count);
+        Assert.Equal(left.Max() + 1 + 3 + 2, side.Min());
+        Assert.Equal(90, side.Max() + 1 + 3 + 2);
+
+        // Pedestrians cross the approach only while all of it is red.
+        var approach = net.Links.Single(l => l.OsmWayId == 10 && l.To == signal.NodeId);
+        var crossing = net.Crossings.Single(x => x.SignalGroup is not null && x.Links.Any(l => l.LinkId == approach.Id));
+        Assert.Empty(GreenSeconds(net, crossing.SignalGroup!).Intersect(left));
+    }
+
+    [Fact]
+    public void No_left_turn_phase_at_the_expense_of_a_side_road_with_several_lanes()
+    {
+        Assert.Equal(2, Assert.Single(LeftTurnLane(sideLanes: 2).Signals).Groups.Count);
+    }
+
+    [Fact]
+    public void No_left_turn_phase_where_no_traffic_enters_from_the_side()
+    {
+        // Innsbruck: the time was taken from the oncoming traffic only. Dual carriageway, side road leading away.
+        var b = new OsmBuilder()
+            .Node(1, -200, -8).Node(21, 0, -8, ("highway", "traffic_signals")).Node(3, 200, -8)
+            .Node(6, 200, 8).Node(22, 0, 8, ("highway", "traffic_signals")).Node(8, -200, 8).Node(4, 0, 200)
+            .Way(10, [1, 21], ("highway", "primary"), ("oneway", "yes"), ("turn:lanes", "left|through|through"))
+            .Way(13, [21, 3], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(11, [6, 22, 8], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(12, [21, 22, 4], ("highway", "secondary"), ("oneway", "yes"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+        Assert.Equal(2, net.Signals.Count);
+        Assert.DoesNotContain(net.Signals.SelectMany(s => s.Groups), g => g.Id.EndsWith(":g2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_custom_signal_plan_is_not_given_a_left_turn_phase()
+    {
+        var overrides = new CompilerOverrides();
+        overrides.SignalPlans[2] = new SignalPlanOverride(80, 0, [40, 30], new Dictionary<long, int>());
+        var signal = Assert.Single(LeftTurnLane(sideLanes: 1, overrides).Signals);
+        Assert.Equal([40.0, 30.0], signal.Groups.Select(g => g.Green.Sum(i => i.End - i.Start)));
+    }
+
     [Fact]
     public void Signalised_junction_gets_connectors_conflicts_and_two_phase_plan()
     {

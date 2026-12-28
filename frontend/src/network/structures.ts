@@ -84,9 +84,9 @@ function bridgeDeck(link: Link, mesh: MeshData): void {
   const { left, right } = linkEdges(link);
   const leftBottom = lift(left, -DECK_THICKNESS);
   const rightBottom = lift(right, -DECK_THICKNESS);
-  mesh.strip(rightBottom, leftBottom); // underside
-  mesh.strip(right, rightBottom);
-  mesh.strip(left, leftBottom);
+  mesh.strip(rightBottom, leftBottom); // underside (faces down)
+  mesh.strip(right, rightBottom); // right sidewall (faces outward right)
+  mesh.strip(leftBottom, left); // left sidewall (faces outward left)
   parapet(right, -PARAPET_WIDTH, mesh); // inward = left of the right edge
   // A two-way bridge's other direction adjoins the left edge; only one-way decks get a left parapet.
   if (link.oppositeLink === null) parapet(left, PARAPET_WIDTH, mesh);
@@ -96,17 +96,25 @@ function parapet(edge: Vec3[], inward: number, mesh: MeshData): void {
   const inner = offsetPolyline(edge, inward);
   const outerTop = lift(edge, PARAPET_HEIGHT);
   const innerTop = lift(inner, PARAPET_HEIGHT);
-  mesh.strip(edge, outerTop);
-  mesh.strip(inner, innerTop);
-  mesh.strip(outerTop, innerTop);
+  if (inward < 0) {
+    // Right parapet: outer faces right, inner faces left (toward road), top faces up.
+    mesh.strip(outerTop, edge);
+    mesh.strip(inner, innerTop);
+    mesh.strip(innerTop, outerTop);
+  } else {
+    // Left parapet: outer faces left, inner faces right (toward road), top faces up.
+    mesh.strip(edge, outerTop);
+    mesh.strip(innerTop, inner);
+    mesh.strip(outerTop, innerTop);
+  }
 }
 
 /** Retaining walls from elevated non-bridge links (ramps) down to the ground. */
 function embankment(link: Link, mesh: MeshData): void {
   const { left, right } = linkEdges(link);
   const toGround = (line: Vec3[]) => line.map((p) => [p[0], p[1], 0] as Vec3);
-  mesh.strip(right, toGround(right));
-  if (link.oppositeLink === null) mesh.strip(left, toGround(left));
+  mesh.strip(right, toGround(right)); // right wall (faces outward right)
+  if (link.oppositeLink === null) mesh.strip(toGround(left), left); // left wall (faces outward left)
 }
 
 export interface PierPlacement {

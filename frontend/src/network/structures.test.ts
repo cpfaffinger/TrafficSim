@@ -52,11 +52,52 @@ describe('bridges', () => {
     expect(pierPlacements(low, new ObstacleGrid())).toEqual([]);
   });
 
-  it('builds embankment walls for elevated non-bridge links', () => {
+  it('builds embankment walls with outward-facing normals on both sides', () => {
     const ramp = straightLink('a', 'n1', 'n2', [0, 0], [100, 0], { z: 3 });
     const { mesh: m } = structuresOf(packageOf([node('n1', 0, 0), node('n2', 100, 0)], [ramp]));
     expect(m.triangleCount).toBe(4); // two walls (one-way link) of one segment each
     expect(Math.min(...m.positions.filter((_, i) => i % 3 === 1))).toBe(0);
+    // Road runs east along scene z = 0; left wall (z < 0) must face -z, right wall (z > 0) must face +z.
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const ia = m.indices[i]! * 3;
+      const ib = m.indices[i + 1]! * 3;
+      const ic = m.indices[i + 2]! * 3;
+      const ax = m.positions[ia]!, ay = m.positions[ia + 1]!, az = m.positions[ia + 2]!;
+      const bx = m.positions[ib]!, by = m.positions[ib + 1]!, bz = m.positions[ib + 2]!;
+      const cx = m.positions[ic]!, cy = m.positions[ic + 1]!, cz = m.positions[ic + 2]!;
+      const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const mz = (az + bz + cz) / 3;
+      expect(nz * mz).toBeGreaterThan(0);
+    }
+  });
+
+  it('builds bridge deck sidewalls and parapets with outward and upward normals', () => {
+    const bridge = straightLink('b', 'n1', 'n2', [0, 0], [50, 0], { z: 6, structure: 'bridge' });
+    const { mesh: m } = structuresOf(packageOf([node('n1', 0, 0), node('n2', 50, 0)], [bridge]));
+    let parapetTopsUp = 0;
+    let deckSidesOut = 0;
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const ia = m.indices[i]! * 3;
+      const ib = m.indices[i + 1]! * 3;
+      const ic = m.indices[i + 2]! * 3;
+      const ax = m.positions[ia]!, ay = m.positions[ia + 1]!, az = m.positions[ia + 2]!;
+      const bx = m.positions[ib]!, by = m.positions[ib + 1]!, bz = m.positions[ib + 2]!;
+      const cx = m.positions[ic]!, cy = m.positions[ic + 1]!, cz = m.positions[ic + 2]!;
+      const ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      const nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const my = (ay + by + cy) / 3;
+      const mz = (az + bz + cz) / 3;
+      if (Math.abs(my - (6 + PARAPET_HEIGHT)) < 1e-3 && Math.abs(ny) > 1e-3) {
+        expect(ny).toBeGreaterThan(0);
+        parapetTopsUp++;
+      }
+      if (my > 6 - DECK_THICKNESS && my < 6 && Math.abs(nz) > 1e-3) {
+        expect(nz * mz).toBeGreaterThan(0);
+        deckSidesOut++;
+      }
+    }
+    expect(parapetTopsUp).toBe(4);
+    expect(deckSidesOut).toBe(4);
   });
 });
 

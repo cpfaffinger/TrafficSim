@@ -312,7 +312,7 @@ export class NetworkScene {
     this.signs.load(pkg);
     this.transit.load(pkg);
     this.crossings.load(pkg);
-    const structures = this.addMesh(this.networkGroup, m.structures, new THREE.MeshLambertMaterial({ color: COLORS.concrete }));
+    const structures = this.addMesh(this.networkGroup, m.structures, new THREE.MeshLambertMaterial({ color: COLORS.concrete, flatShading: true }));
     const ghost = (opacity: number, color: number) =>
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
     const tunnel = this.addMesh(this.tunnelGroup, m.tunnelSurface, ghost(0.35, COLORS.tunnel));

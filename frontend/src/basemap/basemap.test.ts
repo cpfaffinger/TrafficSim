@@ -136,6 +136,53 @@ describe('basemap meshes', () => {
       expect(ny).toBeGreaterThan(0);
     }
   });
+
+  it('extrudes building outer walls outward and courtyard walls inward regardless of MVT ring winding', () => {
+    // MVT tiles decode outer rings CW in ENU and courtyard holes CCW in ENU.
+    const outerCw: [number, number][] = square(0, 0, 20).reverse();
+    const courtyardCcw: [number, number][] = square(6, 6, 8);
+    const meshes = buildBasemapMeshes([{ kind: 'building', rings: [outerCw, courtyardCcw], height: 10, minHeight: 0 }]);
+    const b = meshes.building;
+    const centerX = 10;
+    const centerZ = -10; // scene z = -north
+
+    let outerWallTris = 0;
+    let courtyardWallTris = 0;
+    for (let i = 0; i < b.indices.length; i += 3) {
+      const ia = b.indices[i]! * 3;
+      const ib = b.indices[i + 1]! * 3;
+      const ic = b.indices[i + 2]! * 3;
+      const ax = b.positions[ia]!, ay = b.positions[ia + 1]!, az = b.positions[ia + 2]!;
+      const bx = b.positions[ib]!, by = b.positions[ib + 1]!, bz = b.positions[ib + 2]!;
+      const cx = b.positions[ic]!, cy = b.positions[ic + 1]!, cz = b.positions[ic + 2]!;
+      const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+      const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+      const nx = e1y * e2z - e1z * e2y;
+      const ny = e1z * e2x - e1x * e2z;
+      const nz = e1x * e2y - e1y * e2x;
+
+      if (Math.abs(ny) > 1e-3) {
+        // Roof triangle must face upward (+Y).
+        expect(ny).toBeGreaterThan(0);
+        continue;
+      }
+      const mx = (ax + bx + cx) / 3;
+      const mz = (az + bz + cz) / 3;
+      const radialDot = nx * (mx - centerX) + nz * (mz - centerZ);
+      const distFromCenter = Math.max(Math.abs(mx - centerX), Math.abs(mz - centerZ));
+      if (distFromCenter > 8) {
+        // Outer wall must point AWAY from building centre.
+        expect(radialDot).toBeGreaterThan(0);
+        outerWallTris++;
+      } else {
+        // Courtyard wall must point TOWARD courtyard centre (away from solid masonry).
+        expect(radialDot).toBeLessThan(0);
+        courtyardWallTris++;
+      }
+    }
+    expect(outerWallTris).toBe(8);
+    expect(courtyardWallTris).toBe(8);
+  });
 });
 
 describe('loadBasemap', () => {

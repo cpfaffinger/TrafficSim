@@ -81,11 +81,31 @@ function flat(mesh: MeshData, rings: [number, number][][], z: number): void {
   }
 }
 
+/** Twice the signed 2D area of a polygon ring in ENU; > 0 = CCW, < 0 = CW. */
+function ringSignedArea2(ring: readonly [number, number][]): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, ay] = ring[i]!;
+    const [bx, by] = ring[(i + 1) % ring.length]!;
+    sum += ax * by - bx * ay;
+  }
+  return sum;
+}
+
 function extrude(mesh: MeshData, p: BasemapPolygon): void {
   const top = p.height ?? 10;
   const bottom = Math.min(p.minHeight ?? 0, top - 0.5);
   flat(mesh, p.rings, top);
-  for (const ring of p.rings) {
+  for (let r = 0; r < p.rings.length; r++) {
+    const cleaned = cleanRing(p.rings[r]!);
+    if (cleaned.length < 3) continue;
+    const area2 = ringSignedArea2(cleaned);
+    if (Math.abs(area2) < 1e-6) continue;
+    // Wall quads emit outward normals to the RIGHT of edge A → B:
+    // outer footprints (r === 0) must be CCW (area > 0) so walls face outward;
+    // courtyard holes (r > 0) must be CW (area < 0) so walls face into the courtyard.
+    const wantCcw = r === 0;
+    const ring = (area2 > 0) === wantCcw ? cleaned : [...cleaned].reverse();
     for (let i = 0; i < ring.length; i++) {
       const [ax, ay] = ring[i]!;
       const [bx, by] = ring[(i + 1) % ring.length]!;

@@ -24,6 +24,7 @@ import { SignLayer } from './SignLayer';
 import { SimulationLayer } from './SimulationLayer';
 import { SmartSignalLayer } from './SmartSignalLayer';
 import { TransitLayer } from './TransitLayer';
+import { loadVehicleModels } from './vehicleModels';
 
 /** Basemap ground layers in drawing order (see loadBasemapFor). */
 const GROUND_ORDER = ['landuse', 'park', 'water'] as const;
@@ -169,6 +170,7 @@ export class NetworkScene {
   private driverDrag: { id: number; x: number; y: number } | null = null;
   private readonly clock = new THREE.Timer();
   private frameHandle = 0;
+  private disposed = false;
   private dirty = true;
   private meshes: NetworkMeshes | null = null;
   private pickables: Pickable[] = [];
@@ -225,6 +227,11 @@ export class NetworkScene {
     this.resizeObserver.observe(container);
     this.resize();
     this.animate();
+    void loadVehicleModels().then((variants) => {
+      if (this.disposed || !variants.some((v) => v !== null)) return;
+      this.simulation.setVehicleVariants(variants);
+      this.dirty = true;
+    });
   }
 
   /** Prepares the live simulation overlay (signal heads + Smart City sensors) for the loaded package. */
@@ -420,6 +427,16 @@ export class NetworkScene {
 
   setBasemapVisible(visible: boolean): void {
     this.basemapGroup.visible = visible;
+    this.dirty = true;
+  }
+
+  setVehicleModelsEnabled(enabled: boolean): void {
+    this.simulation.use3dModels = enabled;
+    this.dirty = true;
+  }
+
+  setVehicleStatusColors(enabled: boolean): void {
+    this.simulation.statusColors = enabled;
     this.dirty = true;
   }
 
@@ -686,6 +703,7 @@ export class NetworkScene {
   }
 
   dispose(): void {
+    this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.clock.dispose();
     this.simulation.dispose();

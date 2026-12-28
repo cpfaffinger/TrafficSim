@@ -1,0 +1,16 @@
+3D Vehicle Models — CC0 1.0 Universal (Public Domain)
+=======================================================
+
+All 3D vehicle models in this directory are distributed under the Creative Commons
+Zero (CC0 1.0 Universal) Public Domain Dedication:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Sources:
+1. Kenney Car Kit (v3.1) — by Kenney (https://kenney.nl/assets/car-kit)
+   Files: ambulance.glb, delivery.glb, delivery-flat.glb, firetruck.glb,
+          garbage-truck.glb, hatchback-sports.glb, police.glb, sedan.glb,
+          sedan-sports.glb, suv.glb, suv-luxury.glb, taxi.glb, truck.glb,
+          truck-flat.glb, van.glb
+
+2. Kit Cidade Low Poly — by Kayquer (https://github.com/kayquer/kit-cidade-lowpoly)
+   Files: bus.glb (models/veiculos/onibus.glb)

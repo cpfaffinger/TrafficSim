@@ -4,17 +4,39 @@ import { toScene } from '../network/geo';
 import type { NetworkPackage } from '../network/types';
 import { busColor, NETWORK_SNAPSHOT_STRIDE, VEHICLE_CLASSES, VEHICLE_DIMENSIONS, vehicleColor } from '../sim/networkProtocol';
 import { aspectColor, signalMarkers, type SignalMarker } from '../sim/signalMarkers';
+import { pickVehicleVariant, VEHICLE_VARIANTS } from './vehicleCatalogue';
+import type { LoadedVehicleVariant } from './vehicleModels';
 
-/** Colour of the selected vehicle (#125). */
+/** Colour of the selected vehicle in status/box mode (#125). */
 const SELECTED: [number, number, number] = [0.15, 0.55, 1];
+/** Bright highlight tint for the selected 3D vehicle model. */
+const SELECTED_MODEL: [number, number, number] = [0.45, 0.85, 1.35];
+/** Neutral white tint preserving a 3D model's authentic CC0 paint & details. */
+const AUTHENTIC_PAINT: [number, number, number] = [1, 1, 1];
+
+interface VariantBucket {
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.Material;
+  mesh: THREE.InstancedMesh;
+  capacity: number;
+  count: number;
+  instanceIds: number[];
+}
 
 /**
- * Live simulation overlay (#47): one InstancedMesh for all vehicles (unit box scaled per instance)
- * and one for signal heads. Capacity grows on demand; nothing is allocated per frame otherwise.
+ * Live simulation overlay (#47): renders vehicles with instanced CC0 3D models (one InstancedMesh
+ * per vehicle model/paint variant for minimal draw calls, falling back to unit boxes until models
+ * load or when 3D models are disabled) and one InstancedMesh for signal heads.
  */
 export class SimulationLayer {
   readonly group = new THREE.Group();
-  private vehicles: THREE.InstancedMesh;
+  private fallbackVehicles: THREE.InstancedMesh;
+  private fallbackCapacity = 0;
+  private fallbackInstanceIds: number[] = [];
+  private buckets: (VariantBucket | null)[] = [];
+  private hasVariants = false;
+  private _use3dModels = true;
+  private _statusColors = false;
   private signals: THREE.InstancedMesh | null = null;
   private markers: SignalMarker[] = [];
   /** Enlargement of vehicles when the camera is far away (#80). */
@@ -37,7 +59,43 @@ export class SimulationLayer {
   private readonly material = new THREE.MeshLambertMaterial();
 
   constructor() {
-    this.vehicles = this.createVehicles(1024);
+    this.fallbackVehicles = this.createInstanced(this.box, this.material, 1024);
+    this.fallbackCapacity = 1024;
+  }
+
+  /** Attaches loaded CC0 3D vehicle model variants (indexed like `VEHICLE_VARIANTS`). */
+  setVehicleVariants(variants: readonly (LoadedVehicleVariant | null)[]): void {
+    this.disposeBuckets();
+    this.buckets = VEHICLE_VARIANTS.map((_, i) => {
+      const v = variants[i];
+      if (!v) return null;
+      const cap = 16;
+      const mesh = this.createInstanced(v.geometry, v.material, cap);
+      mesh.visible = this._use3dModels;
+      return { geometry: v.geometry, material: v.material, mesh, capacity: cap, count: 0, instanceIds: [] };
+    });
+    this.hasVariants = this.buckets.some((b) => b !== null);
+    if (this.last) this.updateVehicles(this.last);
+  }
+
+  get use3dModels(): boolean {
+    return this._use3dModels;
+  }
+
+  set use3dModels(enabled: boolean) {
+    if (this._use3dModels === enabled) return;
+    this._use3dModels = enabled;
+    if (this.last) this.updateVehicles(this.last);
+  }
+
+  get statusColors(): boolean {
+    return this._statusColors;
+  }
+
+  set statusColors(enabled: boolean) {
+    if (this._statusColors === enabled) return;
+    this._statusColors = enabled;
+    if (this.last) this.updateVehicles(this.last);
   }
 
   /** Prepares signal heads for a package; group order as reported by the sim core. */
@@ -68,40 +126,86 @@ export class SimulationLayer {
   updateVehicles(snapshot: Float32Array): void {
     const count = snapshot.length / NETWORK_SNAPSHOT_STRIDE;
     this.last = snapshot;
-    if (count > this.capacity) {
-      this.group.remove(this.vehicles);
-      this.vehicles.dispose();
-      this.vehicles = this.createVehicles(Math.max(count, this.capacity * 2));
+
+    // Reset counts on all meshes.
+    let fallbackCount = 0;
+    this.fallbackInstanceIds.length = 0;
+    for (const b of this.buckets) {
+      if (b) {
+        b.count = 0;
+        b.instanceIds.length = 0;
+      }
+    }
+
+    const renderModels = this._use3dModels && this.hasVariants;
+    if (!renderModels && count > this.fallbackCapacity) {
+      this.growFallback(Math.max(count, this.fallbackCapacity * 2));
     }
 
     for (let i = 0; i < count; i++) {
       const o = i * NETWORK_SNAPSHOT_STRIDE;
       const id = Math.round(snapshot[o + 8]!);
+      if (id === this._hiddenId) continue;
+
       const cls = VEHICLE_CLASSES[Math.round(snapshot[o + 6]!)] ?? 'car';
       const dims = VEHICLE_DIMENSIONS[cls];
       const [x, y, z] = toScene([snapshot[o]!, snapshot[o + 1]!, snapshot[o + 2]! + 0.05]);
       this.position.set(x, y, z);
       // Heading is counter-clockwise from east in ENU; scene rotation about +y has the same sense.
       this.quaternion.setFromAxisAngle(this.up, snapshot[o + 3]!);
-      if (id === this._hiddenId) {
-        this.scale.set(0, 0, 0);
-      } else {
-        // Map enlargement can push traffic through the roof. Keep true dimensions in the bore.
-        const pitch = this.tunnelPitch?.(x, y, z, snapshot[o + 3]!) ?? null;
-        if (pitch !== null) this.quaternion.multiply(this.pitchRotation.setFromAxisAngle(this.lateral, pitch));
-        const s = pitch === null ? this.vehicleScale : 1;
-        this.scale.set(Math.max(0.5, snapshot[o + 5]!) * Math.min(2, s), dims.height * s, dims.width * s);
-      }
+      // Map enlargement can push traffic through the roof. Keep true dimensions in the bore.
+      const pitch = this.tunnelPitch?.(x, y, z, snapshot[o + 3]!) ?? null;
+      if (pitch !== null) this.quaternion.multiply(this.pitchRotation.setFromAxisAngle(this.lateral, pitch));
+      const s = pitch === null ? this.vehicleScale : 1;
+      this.scale.set(Math.max(0.5, snapshot[o + 5]!) * Math.min(2, s), dims.height * s, dims.width * s);
       this.matrix.compose(this.position, this.quaternion, this.scale);
-      this.vehicles.setMatrixAt(i, this.matrix);
+
       const flags = Math.round(snapshot[o + 7]!);
-      const rgb: [number, number, number] =
-        id === this.selected ? SELECTED : cls === 'bus' ? busColor(flags) : vehicleColor({ speed: snapshot[o + 4]!, flags });
-      this.vehicles.setColorAt(i, this.color.setRGB(...rgb));
+      const bucket = renderModels ? this.buckets[pickVehicleVariant(cls, id)] ?? null : null;
+
+      if (bucket) {
+        if (bucket.count >= bucket.capacity) {
+          this.growBucket(bucket, Math.max(bucket.count + 1, bucket.capacity * 2));
+        }
+        const rgb: [number, number, number] =
+          id === this.selected
+            ? SELECTED_MODEL
+            : this._statusColors
+              ? cls === 'bus'
+                ? busColor(flags)
+                : vehicleColor({ speed: snapshot[o + 4]!, flags })
+              : AUTHENTIC_PAINT;
+        bucket.mesh.setMatrixAt(bucket.count, this.matrix);
+        bucket.mesh.setColorAt(bucket.count, this.color.setRGB(...rgb));
+        bucket.instanceIds.push(id);
+        bucket.count += 1;
+      } else {
+        if (fallbackCount >= this.fallbackCapacity) {
+          this.growFallback(Math.max(fallbackCount + 1, this.fallbackCapacity * 2));
+        }
+        const rgb: [number, number, number] =
+          id === this.selected ? SELECTED : cls === 'bus' ? busColor(flags) : vehicleColor({ speed: snapshot[o + 4]!, flags });
+        this.fallbackVehicles.setMatrixAt(fallbackCount, this.matrix);
+        this.fallbackVehicles.setColorAt(fallbackCount, this.color.setRGB(...rgb));
+        this.fallbackInstanceIds.push(id);
+        fallbackCount += 1;
+      }
     }
-    this.vehicles.count = count;
-    this.vehicles.instanceMatrix.needsUpdate = true;
-    if (this.vehicles.instanceColor) this.vehicles.instanceColor.needsUpdate = true;
+
+    this.fallbackVehicles.count = fallbackCount;
+    this.fallbackVehicles.visible = fallbackCount > 0;
+    this.fallbackVehicles.instanceMatrix.needsUpdate = true;
+    if (this.fallbackVehicles.instanceColor) this.fallbackVehicles.instanceColor.needsUpdate = true;
+
+    for (const b of this.buckets) {
+      if (!b) continue;
+      b.mesh.count = b.count;
+      b.mesh.visible = b.count > 0;
+      if (b.count > 0) {
+        b.mesh.instanceMatrix.needsUpdate = true;
+        if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+      }
+    }
   }
 
   /** Position (east, north in m) of a vehicle in the latest snapshot, or null (#130). */
@@ -159,13 +263,28 @@ export class SimulationLayer {
 
   /** Id of the vehicle nearest along the ray, or null (#125). */
   vehicleAt(raycaster: THREE.Raycaster): number | null {
-    if (!this.last || this.vehicles.count === 0) return null;
-    // three.js caches the bounding sphere of all instances at the first raycast; vehicles move.
-    this.vehicles.computeBoundingSphere();
-    const hit = raycaster.intersectObject(this.vehicles, false)[0];
-    if (hit?.instanceId === undefined) return null;
-    const id = this.last[hit.instanceId * NETWORK_SNAPSHOT_STRIDE + 8];
-    return id === undefined ? null : Math.round(id);
+    if (!this.last) return null;
+    let bestDist = Infinity;
+    let bestId: number | null = null;
+
+    const testMesh = (mesh: THREE.InstancedMesh, ids: readonly number[]) => {
+      if (!mesh.visible || mesh.count === 0) return;
+      // three.js caches the bounding sphere of all instances at the first raycast; vehicles move.
+      mesh.computeBoundingSphere();
+      const hit = raycaster.intersectObject(mesh, false)[0];
+      if (hit?.instanceId === undefined || hit.distance >= bestDist) return;
+      const id = ids[hit.instanceId];
+      if (id !== undefined) {
+        bestDist = hit.distance;
+        bestId = id;
+      }
+    };
+
+    testMesh(this.fallbackVehicles, this.fallbackInstanceIds);
+    for (const b of this.buckets) {
+      if (b) testMesh(b.mesh, b.instanceIds);
+    }
+    return bestId;
   }
 
   updateSignals(aspects: Uint8Array): void {
@@ -175,29 +294,85 @@ export class SimulationLayer {
   }
 
   clear(): void {
-    this.vehicles.count = 0;
+    this.fallbackVehicles.count = 0;
+    this.fallbackVehicles.visible = false;
+    this.fallbackInstanceIds.length = 0;
+    for (const b of this.buckets) {
+      if (b) {
+        b.count = 0;
+        b.mesh.count = 0;
+        b.mesh.visible = false;
+        b.instanceIds.length = 0;
+      }
+    }
     this.last = null;
     this.disposeSignals();
   }
 
   dispose(): void {
     this.clear();
-    this.vehicles.dispose();
+    this.disposeBuckets();
+    this.group.remove(this.fallbackVehicles);
+    this.fallbackVehicles.dispose();
     this.box.dispose();
     this.material.dispose();
   }
 
-  private capacity = 0;
-
-  private createVehicles(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.box, this.material, capacity);
+  private createInstanced(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.setColorAt(0, this.color.setRGB(1, 1, 1));
     mesh.count = 0;
+    mesh.visible = false;
     mesh.frustumCulled = false;
-    this.capacity = capacity;
     this.group.add(mesh);
     return mesh;
+  }
+
+  private growFallback(newCapacity: number): void {
+    const prev = this.fallbackVehicles;
+    const next = this.createInstanced(this.box, this.material, newCapacity);
+    const copyCount = this.fallbackInstanceIds.length;
+    for (let i = 0; i < copyCount; i++) {
+      prev.getMatrixAt(i, this.matrix);
+      next.setMatrixAt(i, this.matrix);
+      if (prev.instanceColor) {
+        prev.getColorAt(i, this.color);
+        next.setColorAt(i, this.color);
+      }
+    }
+    this.group.remove(prev);
+    prev.dispose();
+    this.fallbackVehicles = next;
+    this.fallbackCapacity = newCapacity;
+  }
+
+  private growBucket(bucket: VariantBucket, newCapacity: number): void {
+    const prev = bucket.mesh;
+    const next = this.createInstanced(bucket.geometry, bucket.material, newCapacity);
+    for (let i = 0; i < bucket.count; i++) {
+      prev.getMatrixAt(i, this.matrix);
+      next.setMatrixAt(i, this.matrix);
+      if (prev.instanceColor) {
+        prev.getColorAt(i, this.color);
+        next.setColorAt(i, this.color);
+      }
+    }
+    this.group.remove(prev);
+    prev.dispose();
+    bucket.mesh = next;
+    bucket.capacity = newCapacity;
+  }
+
+  private disposeBuckets(): void {
+    for (const b of this.buckets) {
+      if (!b) continue;
+      this.group.remove(b.mesh);
+      // Do not dispose shared cached geometries/materials owned by vehicleModels.ts.
+      b.mesh.dispose();
+    }
+    this.buckets = [];
+    this.hasVariants = false;
   }
 
   private disposeSignals(): void {

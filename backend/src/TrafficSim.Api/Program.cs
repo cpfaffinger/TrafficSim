@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.StaticFiles;
 using TrafficSim.Api.Endpoints;
 using TrafficSim.Api.Http;
 using TrafficSim.Application;
@@ -30,8 +31,12 @@ app.UseStatusCodePages();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
 app.UseDefaultFiles();
+var contentTypes = new FileExtensionContentTypeProvider();
+contentTypes.Mappings[".glb"] = "model/gltf-binary";
+contentTypes.Mappings[".gltf"] = "model/gltf+json";
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = contentTypes,
     OnPrepareResponse = ctx => CacheHeaders.Apply(ctx.Context, ctx.File.Name),
 });
 

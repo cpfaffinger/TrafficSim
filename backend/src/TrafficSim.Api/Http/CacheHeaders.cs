@@ -9,7 +9,9 @@ internal static class CacheHeaders
         context.Response.Headers.CacheControl =
             path.StartsWith("/assets/", StringComparison.Ordinal) && !fileName.EndsWith(".html", StringComparison.Ordinal)
                 ? "public, max-age=31536000, immutable"
-                : "no-cache";
+                : path.StartsWith("/models/", StringComparison.Ordinal)
+                    ? "public, max-age=604800"
+                    : "no-cache";
     }
 
     /// <summary>

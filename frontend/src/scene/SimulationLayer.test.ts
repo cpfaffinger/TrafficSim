@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { NETWORK_SNAPSHOT_STRIDE } from '../sim/networkProtocol';
 import { SimulationLayer } from './SimulationLayer';
+import { VEHICLE_VARIANTS } from './vehicleCatalogue';
 
 /** Snapshot rows: x, y, z, heading, speed, length, class, flags, id. */
 function snapshot(rows: number[][]): Float32Array {
@@ -59,5 +60,35 @@ describe('SimulationLayer (#125)', () => {
 
     layer.hiddenId = null;
     expect(layer.vehicleAt(rayDown(10, 20))).toBe(7);
+  });
+
+  it('distributes vehicles across loaded 3D model variants and picks accurately across meshes', () => {
+    const layer = new SimulationLayer();
+    const sharedGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const sharedMat = new THREE.MeshLambertMaterial();
+    layer.setVehicleVariants(VEHICLE_VARIANTS.map(() => ({ geometry: sharedGeo, material: sharedMat })));
+
+    layer.updateVehicles(
+      snapshot([
+        [0, 0, 0, 0, 12, 4.5, 0, 0, 101], // car
+        [30, 0, 0, 0, 10, 5.5, 1, 0, 202], // van
+        [60, 0, 0, 0, 15, 12.0, 2, 0, 303], // truck
+        [90, 0, 0, 0, 9, 12.0, 3, 0, 404], // bus
+        [120, 0, 0, 0, 18, 2.2, 4, 0, 505], // motorcycle
+      ]),
+    );
+
+    expect(layer.vehicleAt(rayDown(0, 0))).toBe(101);
+    expect(layer.vehicleAt(rayDown(30, 0))).toBe(202);
+    expect(layer.vehicleAt(rayDown(60, 0))).toBe(303);
+    expect(layer.vehicleAt(rayDown(90, 0))).toBe(404);
+    expect(layer.vehicleAt(rayDown(120, 0))).toBe(505);
+
+    // Toggling off 3D models seamlessly falls back to boxes without breaking picking.
+    layer.use3dModels = false;
+    expect(layer.vehicleAt(rayDown(60, 0))).toBe(303);
+    layer.dispose();
+    sharedGeo.dispose();
+    sharedMat.dispose();
   });
 });

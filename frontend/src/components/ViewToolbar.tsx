@@ -9,6 +9,12 @@ export interface ViewToolbarProps {
   /** Smart City signal sensors & switch countdown overlay toggle. */
   showSmartSignals?: boolean;
   onShowSmartSignals?: (v: boolean) => void;
+  /** Toggle realistic CC0 3D vehicle models vs simple boxes. */
+  showVehicleModels?: boolean;
+  onShowVehicleModels?: (v: boolean) => void;
+  /** Tint vehicles by live speed/braking status instead of authentic paint. */
+  showStatusColors?: boolean;
+  onShowStatusColors?: (v: boolean) => void;
   /** Launches autonomous Kiosk Showcase mode. */
   onShowcase?: () => void;
   basemapStatus: BasemapStatus;
@@ -47,6 +53,16 @@ export function ViewToolbar(p: ViewToolbarProps) {
         {p.onShowSmartSignals && (
           <label>
             <input type="checkbox" checked={p.showSmartSignals ?? true} onChange={(e) => p.onShowSmartSignals?.(e.target.checked)} /> Smart sensors
+          </label>
+        )}
+        {p.onShowVehicleModels && (
+          <label>
+            <input type="checkbox" checked={p.showVehicleModels ?? true} onChange={(e) => p.onShowVehicleModels?.(e.target.checked)} /> 3D vehicles
+          </label>
+        )}
+        {p.onShowStatusColors && (
+          <label>
+            <input type="checkbox" checked={p.showStatusColors ?? false} onChange={(e) => p.onShowStatusColors?.(e.target.checked)} /> Speed colors
           </label>
         )}
         <button type="button" onClick={p.onReset} disabled={!p.canReset}>

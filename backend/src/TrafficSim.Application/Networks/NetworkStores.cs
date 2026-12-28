@@ -18,7 +18,9 @@ public sealed record NetworkBaselineInfo(
     string? Name = null,
     string? AnalysisJson = null,
     TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All,
-    string? ImportVersion = null)
+    string? ImportVersion = null,
+    Guid? PreviousId = null,
+    Guid? ReplacedById = null)
 {
     public static string CurrentImportVersion { get; } = Fingerprint();
 
@@ -39,6 +41,9 @@ public sealed record NetworkBaselineInfo(
 /// <summary>Port: persistent store of baselines and their network packages.</summary>
 public interface INetworkBaselineStore
 {
+    /// <summary>Publish a replacement only after the package and generated scenarios are stored.</summary>
+    Task ReplaceAsync(NetworkBaselineInfo info, byte[] package, byte[] osm, Func<Task> createScenarios, CancellationToken cancellationToken);
+
     Task SaveAsync(NetworkBaselineInfo info, byte[] gzipPackage, byte[]? gzipOsmData, CancellationToken cancellationToken);
 
     /// <summary>The raw OSM data of the baseline (gzip JSON, <see cref="OsmDataCodec"/>), needed to apply changesets.</summary>
@@ -83,7 +88,8 @@ public sealed record ImportJob(
     DateTimeOffset UpdatedAt,
     GeoPolygon? Polygon = null,
     string? Name = null,
-    TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All)
+    TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All,
+    Guid? PreviousId = null)
 {
     public GeoPolygon Shape => Polygon ?? GeoPolygon.FromBoundingBox(Area);
 }

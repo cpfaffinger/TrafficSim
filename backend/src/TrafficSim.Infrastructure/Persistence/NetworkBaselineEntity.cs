@@ -27,6 +27,12 @@ public sealed class NetworkBaselineEntity
 
     public required string Source { get; set; }
 
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public Guid? PreviousId { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public Guid? ReplacedById { get; set; }
+
     public string? ImportVersion { get; set; }
 
     /// <summary>User-facing name of the import (#114).</summary>
@@ -56,6 +62,26 @@ public sealed class NetworkBaselineEntity
 
     /// <summary>Raw OSM data (gzip JSON) used to re-apply changesets.</summary>
     public byte[]? OsmData { get; set; }
+}
+
+// Append-only links keep old packages and scenario references intact, including after a
+// replacement is deleted. A unique predecessor prevents two jobs publishing competing copies.
+internal sealed class NetworkRevision
+{
+    public Guid PreviousId { get; set; }
+
+    public Guid CurrentId { get; set; }
+}
+
+internal sealed class NetworkRevisionConfiguration : IEntityTypeConfiguration<NetworkRevision>
+{
+    public void Configure(EntityTypeBuilder<NetworkRevision> builder)
+    {
+        builder.ToTable("network_revisions");
+        builder.HasKey(r => r.PreviousId);
+        builder.HasIndex(r => r.CurrentId).IsUnique();
+        builder.HasOne<NetworkBaselineEntity>().WithMany().HasForeignKey(r => r.PreviousId).OnDelete(DeleteBehavior.Cascade);
+    }
 }
 
 internal sealed class NetworkBaselineConfiguration : IEntityTypeConfiguration<NetworkBaselineEntity>

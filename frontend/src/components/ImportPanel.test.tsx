@@ -233,7 +233,7 @@ describe('ImportPanel', () => {
     expect(onDraw).toHaveBeenLastCalledWith(null);
   });
 
-  it('reimports an old baseline by id, polls and opens the new copy', async () => {
+  it('reimports an old baseline by id, polls and opens the replacement', async () => {
     const reimportNetwork = vi.fn().mockResolvedValue({ jobId: 'j1', status: 'queued', baselineId: null });
     const api = fakeApi({ reimportNetwork, listNetworks: vi.fn().mockResolvedValue([{ ...recent, needsReimport: true, currentImportVersion: '1234567890' }]) });
     const props = setup(api);

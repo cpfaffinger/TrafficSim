@@ -144,6 +144,26 @@ namespace TrafficSim.Infrastructure.Persistence.Migrations
                     b.ToTable("network_baselines", (string)null);
                 });
 
+            modelBuilder.Entity("TrafficSim.Infrastructure.Persistence.NetworkRevision", b =>
+                {
+                    b.Property<Guid>("PreviousId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_id");
+
+                    b.Property<Guid>("CurrentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_id");
+
+                    b.HasKey("PreviousId")
+                        .HasName("pk_network_revisions");
+
+                    b.HasIndex("CurrentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_network_revisions_current_id");
+
+                    b.ToTable("network_revisions", (string)null);
+                });
+
             modelBuilder.Entity("TrafficSim.Infrastructure.Persistence.RunEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -255,6 +275,16 @@ namespace TrafficSim.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_scenarios_baseline_id_updated_at");
 
                     b.ToTable("scenarios", (string)null);
+                });
+
+            modelBuilder.Entity("TrafficSim.Infrastructure.Persistence.NetworkRevision", b =>
+                {
+                    b.HasOne("TrafficSim.Infrastructure.Persistence.NetworkBaselineEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PreviousId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_network_revisions_network_baselines_previous_id");
                 });
 
             modelBuilder.Entity("TrafficSim.Infrastructure.Persistence.RunEntity", b =>

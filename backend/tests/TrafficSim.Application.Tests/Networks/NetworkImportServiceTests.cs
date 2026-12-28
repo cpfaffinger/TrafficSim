@@ -86,7 +86,7 @@ public class NetworkImportServiceTests
     }
 
     [Fact]
-    public async Task Reimport_preserves_options_and_old_baseline_but_bypasses_reuse()
+    public async Task Reimport_replaces_the_active_entry_and_preserves_previous_data()
     {
         var (service, source, store, _) = Create();
         var job = await service.StartAsync(GeoPolygon.FromBoundingBox(Area), "Vienna", RoadSelection.Major, Ct);
@@ -101,9 +101,27 @@ public class NetworkImportServiceTests
         Assert.Equal(original.Roads, fresh.Roads);
         await service.RunAsync(fresh.Id, Ct);
         Assert.Equal(2, source.Calls);
-        Assert.Equal(2, (await store.ListAsync(10, Ct)).Count);
+        var current = Assert.Single(await store.ListAsync(10, Ct));
+        Assert.NotEqual(original.Id, current.Id);
+        Assert.Equal(original.Id, current.PreviousId);
+        Assert.Null(await service.ReimportAsync(original.Id, Ct));
         Assert.NotNull(await store.GetPackageAsync(original.Id, Ct));
         Assert.Null(await service.ReimportAsync(Guid.NewGuid(), Ct));
+    }
+
+    [Fact]
+    public async Task Failed_reimport_leaves_the_previous_version_active()
+    {
+        var fail = false;
+        var (service, _, store, _) = Create(() => fail ? throw new InvalidOperationException("offline") : Street(Area));
+        var job = await service.StartAsync(Area, Ct);
+        await service.RunAsync(job.Id, Ct);
+        var original = Assert.Single(await store.ListAsync(10, Ct));
+        fail = true;
+        var next = await service.ReimportAsync(original.Id, Ct);
+        await service.RunAsync(next!.Id, Ct);
+        Assert.Equal(ImportStatus.Failed, (await service.GetJobAsync(next.Id, Ct))!.Status);
+        Assert.Equal(original.Id, Assert.Single(await store.ListAsync(10, Ct)).Id);
     }
 
     [Theory]

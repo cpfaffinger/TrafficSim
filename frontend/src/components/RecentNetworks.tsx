@@ -61,7 +61,7 @@ export function RecentNetworks({ networks, disabled, onLoad, onReimport, onRenam
       <h2>Recent imports</h2>
       {onReimport && (
         <p className="muted small">
-          Reimport creates a new copy with the same area and road selection. Existing scenarios and runs stay with the original.
+          Reimport replaces the active network when ready. Earlier scenarios and runs stay with the previous version.
         </p>
       )}
       <ul className="result-list recent-list">
@@ -111,8 +111,13 @@ export function RecentNetworks({ networks, disabled, onLoad, onReimport, onRenam
                           {n.needsReimport ? 'Reimport available' : `Engine ${n.importVersion?.slice(0, 8) ?? 'unknown'}`}
                         </span>
                         <button type="button" disabled={disabled} aria-label={`Reimport ${networkTitle(n)}`}
-                          title="Create a new import with the same area and roads. The original, its scenarios and runs are kept."
+                          title="Replace this import using the same area and road selection."
                           onClick={() => onReimport(n.id)}>Reimport</button>
+                      </div>
+                    )}
+                    {n.previousId && (
+                      <div className="recent-version">
+                        <button type="button" disabled={disabled} onClick={() => onLoad(n.previousId!)}>Previous version</button>
                       </div>
                     )}
                   </div>

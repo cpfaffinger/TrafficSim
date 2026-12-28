@@ -11,6 +11,18 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
 {
     private static readonly GeometryFactory Factory = new(new PrecisionModel(), 4326);
 
+    public async Task ReplaceAsync(NetworkBaselineInfo info, byte[] package, byte[] osm, Func<Task> createScenarios, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(createScenarios);
+        var previousId = info.PreviousId ?? throw new ArgumentException("Missing previous import.", nameof(info));
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        db.Add(new NetworkRevision { PreviousId = previousId, CurrentId = info.Id });
+        await SaveAsync(info, package, osm, cancellationToken).ConfigureAwait(false);
+        await createScenarios().ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task SaveAsync(NetworkBaselineInfo info, byte[] gzipPackage, byte[]? gzipOsmData, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -65,7 +77,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
 
     public async Task<IReadOnlyList<NetworkBaselineInfo>> ListAsync(int limit, CancellationToken cancellationToken)
     {
-        var rows = await Infos().OrderByDescending(b => b.CreatedAt).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var rows = await Infos().Where(b => b.ReplacedById == null).OrderByDescending(b => b.CreatedAt).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(ToInfo).ToList();
     }
 
@@ -74,7 +86,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         ArgumentNullException.ThrowIfNull(area);
         var ring = polygon?.ToString();
         var entity = await Infos()
-            .Where(b => b.South == area.South && b.West == area.West && b.North == area.North && b.East == area.East
+            .Where(b => b.ReplacedById == null && b.South == area.South && b.West == area.West && b.North == area.North && b.East == area.East
                         && b.PolygonRing == ring && b.Roads == roads && b.CreatedAt >= since)
             .OrderByDescending(b => b.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken)
@@ -99,6 +111,8 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
     private IQueryable<NetworkBaselineEntity> Infos() => db.Set<NetworkBaselineEntity>().AsNoTracking().Select(b => new NetworkBaselineEntity
     {
         Id = b.Id,
+        PreviousId = db.Set<NetworkRevision>().Where(r => r.CurrentId == b.Id).Select(r => (Guid?)r.PreviousId).FirstOrDefault(),
+        ReplacedById = db.Set<NetworkRevision>().Where(r => r.PreviousId == b.Id).Select(r => (Guid?)r.CurrentId).FirstOrDefault(),
         Area = b.Area,
         PolygonRing = b.PolygonRing,
         South = b.South,
@@ -133,5 +147,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         e.Name,
         e.Analysis,
         e.Roads,
-        e.ImportVersion);
+        e.ImportVersion,
+        e.PreviousId,
+        e.ReplacedById);
 }

@@ -36,6 +36,7 @@ export interface NetworkSummary {
   importVersion?: string | null;
   currentImportVersion?: string;
   needsReimport?: boolean;
+  previousId?: string | null;
   id: string;
   /** User-facing name (#114). */
   name?: string | null;

@@ -43,6 +43,34 @@ public sealed class InMemoryNetworkBaselineStore : INetworkBaselineStore
 {
     private readonly ConcurrentDictionary<Guid, (NetworkBaselineInfo Info, byte[] Package, byte[]? Osm)> _items = new();
 
+    private readonly object _publish = new();
+
+    public async Task ReplaceAsync(NetworkBaselineInfo info, byte[] package, byte[] osm, Func<Task> createScenarios, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(createScenarios);
+        await createScenarios().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_publish)
+        {
+            if (info.PreviousId is not { } id || !_items.TryGetValue(id, out var old) || old.Info.ReplacedById.HasValue)
+            {
+                throw new InvalidOperationException("This import was already replaced or deleted.");
+            }
+
+            _items[id] = (old.Info with { ReplacedById = info.Id }, old.Package, old.Osm);
+            _items[info.Id] = (info, package, osm);
+        }
+    }
+
+    private List<NetworkBaselineInfo> Active()
+    {
+        lock (_publish)
+        {
+            return _items.Values.Select(i => i.Info).Where(i => i.ReplacedById is null).ToList();
+        }
+    }
+
     public Task SaveAsync(NetworkBaselineInfo info, byte[] gzipPackage, byte[]? gzipOsmData, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
@@ -73,10 +101,10 @@ public sealed class InMemoryNetworkBaselineStore : INetworkBaselineStore
         Task.FromResult(_items.TryGetValue(id, out var item) ? item.Package : null);
 
     public Task<IReadOnlyList<NetworkBaselineInfo>> ListAsync(int limit, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<NetworkBaselineInfo>>(_items.Values.Select(i => i.Info).OrderByDescending(i => i.CreatedAt).Take(limit).ToList());
+        Task.FromResult<IReadOnlyList<NetworkBaselineInfo>>(Active().OrderByDescending(i => i.CreatedAt).Take(limit).ToList());
 
     public Task<NetworkBaselineInfo?> FindRecentAsync(BoundingBox area, GeoPolygon? polygon, RoadSelection roads, DateTimeOffset since, CancellationToken cancellationToken) =>
-        Task.FromResult(_items.Values.Select(i => i.Info)
+        Task.FromResult(Active()
             .Where(i => i.Area == area && Equals(i.Polygon, polygon) && i.Roads == roads && i.CreatedAt >= since)
             .OrderByDescending(i => i.CreatedAt)
             .FirstOrDefault());

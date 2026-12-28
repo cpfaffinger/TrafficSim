@@ -17,6 +17,15 @@ const named: NetworkSummary = {
 const unnamed: NetworkSummary = { ...named, id: 'b', name: null, polygon: [[16.36, 48.19], [16.38, 48.19], [16.37, 48.21]] };
 
 describe('RecentNetworks (#114)', () => {
+  it('opens the previous version separately from the active import', () => {
+    const onLoad = vi.fn();
+    render(<RecentNetworks networks={[{ ...named, previousId: 'old' }]} disabled={false} onLoad={onLoad} onReimport={vi.fn()} />);
+    fireEvent.click(screen.getByText('Previous version'));
+    expect(onLoad).toHaveBeenCalledWith('old');
+    fireEvent.click(screen.getByText('Schwedenplatz'));
+    expect(onLoad).toHaveBeenLastCalledWith('a');
+  });
+
   it('shows a stable version for current imports and flags only outdated engines', () => {
     render(<RecentNetworks networks={[
       { ...named, importVersion: 'ABCDEF0123', currentImportVersion: 'ABCDEF0123', needsReimport: false },

@@ -84,15 +84,17 @@ public sealed partial class NetworkImportService(
 
     /// <summary>Starts an import that keeps only the selected road classes (#131).</summary>
     public Task<ImportJob> StartAsync(GeoPolygon requested, string? name, RoadSelection roads, CancellationToken cancellationToken) =>
-        StartCoreAsync(requested, name, roads, true, cancellationToken);
+        StartCoreAsync(requested, name, roads, null, cancellationToken);
 
     public async Task<ImportJob?> ReimportAsync(Guid id, CancellationToken cancellationToken)
     {
         var original = await baselines.GetAsync(id, cancellationToken).ConfigureAwait(false);
-        return original is null ? null : await StartCoreAsync(original.Shape, original.Name, original.Roads, false, cancellationToken).ConfigureAwait(false);
+        return original is null || original.ReplacedById.HasValue
+            ? null
+            : await StartCoreAsync(original.Shape, original.Name, original.Roads, id, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ImportJob> StartCoreAsync(GeoPolygon requested, string? name, RoadSelection roads, bool reuse, CancellationToken cancellationToken)
+    private async Task<ImportJob> StartCoreAsync(GeoPolygon requested, string? name, RoadSelection roads, Guid? previousId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requested);
         name = CleanName(name);
@@ -112,7 +114,7 @@ public sealed partial class NetworkImportService(
         }
 
         var now = time.GetUtcNow();
-        var existing = reuse
+        var existing = previousId is null
             ? await baselines.FindRecentAsync(area, polygon, roads, now - ReuseWindow, cancellationToken).ConfigureAwait(false)
             : null;
         if (existing?.NeedsReimport == true)
@@ -121,7 +123,7 @@ public sealed partial class NetworkImportService(
         }
 
         var job = existing is null
-            ? new ImportJob(Guid.NewGuid(), area, ImportStatus.Queued, null, null, now, now, polygon, name, roads)
+            ? new ImportJob(Guid.NewGuid(), area, ImportStatus.Queued, null, null, now, now, polygon, name, roads, previousId)
             : new ImportJob(Guid.NewGuid(), area, ImportStatus.Completed, existing.Id, null, now, now, polygon, name, roads);
         if (existing is not null && name is not null && existing.Name is null)
         {
@@ -168,9 +170,24 @@ public sealed partial class NetworkImportService(
             var (generated, summary) = ScenarioGenerator.Generate(package, pois, job.Shape.AreaSquareKilometers);
             var analysis = JsonSerializer.Serialize(summary, ScenarioService.JsonOptions);
 
-            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis, job.Roads, NetworkBaselineInfo.CurrentImportVersion);
-            await baselines.SaveAsync(info, NetworkPackageWriter.SerializeGzip(package), OsmDataCodec.Encode(answer.Value), cancellationToken).ConfigureAwait(false);
-            await CreateScenariosAsync(baselineId, generated, cancellationToken).ConfigureAwait(false);
+            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis, job.Roads, NetworkBaselineInfo.CurrentImportVersion, job.PreviousId);
+            var contents = NetworkPackageWriter.SerializeGzip(package);
+            var osm = OsmDataCodec.Encode(answer.Value);
+            if (job.PreviousId.HasValue)
+            {
+                if (package.Stats.Links == 0)
+                {
+                    throw new InvalidOperationException("The new network has no roads. The previous import is still active.");
+                }
+
+                await baselines.ReplaceAsync(info, contents, osm,
+                    () => CreateScenariosAsync(baselineId, generated, cancellationToken), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await baselines.SaveAsync(info, contents, osm, cancellationToken).ConfigureAwait(false);
+                await CreateScenariosAsync(baselineId, generated, cancellationToken).ConfigureAwait(false);
+            }
 
             await jobs.SaveAsync(job with { Status = ImportStatus.Completed, BaselineId = baselineId, UpdatedAt = time.GetUtcNow() }, cancellationToken).ConfigureAwait(false);
             LogImported(job.Id, baselineId, package.Stats.Links, answer.Provider);

@@ -332,8 +332,9 @@ export class NetworkScene {
     this.controls.limits = limits;
     this.surroundingsKm = margin / 1000 + 1;
     if (!keepCamera) this.controls.setState(frameRect(rect, (this.camera.fov * Math.PI) / 180, this.camera.aspect, this.controls.limits));
-    // Terrain (#87): height field under the network, far ground plane below its lowest point.
-    this.terrain.load(pkg.terrain);
+    // Terrain (#87): height field under the network, carved along non-tunnel road corridors so
+    // decimated hillside triangles never poke through smoothed roads; far ground sits below its min.
+    this.terrain.load(pkg.terrain, { links: pkg.links, connectors: pkg.connectors });
     this.ground.position.y = Math.min(-0.3, (this.terrain.minHeight ?? 0) - 1);
     this.loadBasemapFor(pkg.bbox, pkg.origin, pkg.terrain, this.surroundingsKm);
     this.dirty = true;

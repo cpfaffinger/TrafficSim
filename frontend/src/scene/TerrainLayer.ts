@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrainMesh, terrainRange } from '../network/terrain';
+import { buildTerrainMesh, terrainRange, type TerrainCarveSources } from '../network/terrain';
 import type { TerrainGrid } from '../network/types';
 import { disposeGroup, toBufferGeometry } from './geometry';
 
@@ -16,12 +16,12 @@ export class TerrainLayer {
   readonly group = new THREE.Group();
   private range: [number, number] | null = null;
 
-  /** Shows the terrain of a package (null removes it). */
-  load(terrain: TerrainGrid | undefined | null): void {
+  /** Shows the terrain of a package (null removes it), carving vertices under road corridors. */
+  load(terrain: TerrainGrid | undefined | null, carve?: TerrainCarveSources): void {
     this.clear();
     if (!terrain) return;
     const material = new THREE.MeshLambertMaterial({ color: TERRAIN_COLOR, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
-    const mesh = new THREE.Mesh(toBufferGeometry(buildTerrainMesh(terrain, TERRAIN_OFFSET)), material);
+    const mesh = new THREE.Mesh(toBufferGeometry(buildTerrainMesh(terrain, TERRAIN_OFFSET, 257, carve)), material);
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = -4;
     this.group.add(mesh);

@@ -3809,3 +3809,55 @@ fn motorway_traffic_prefers_through_corridor_and_avoids_opposite_carriageway_utu
         "side road should still receive realistic exit share: east={to_east}, side={to_side}"
     );
 }
+
+#[test]
+fn snapshot_heading_never_flips_on_backwards_or_sideways_seam_connectors() {
+    // Two collinear eastbound links whose seam connector goes slightly backwards (-0.15 m miter overlap)
+    // and then a second seam with a 1.75 m sideways Z-loop shift.
+    let mut b = NetBuilder::new();
+    b.node("A", 0.0, 0.0, NodeControl::Boundary)
+        .node("M1", 100.0, 0.0, NodeControl::None)
+        .node("M2", 200.0, 0.0, NodeControl::None)
+        .node("B", 300.0, 0.0, NodeControl::Boundary)
+        .link("l0", "A", "M1", 1, 25.0)
+        .link("l1", "M1", "M2", 1, 25.0)
+        .link("l2", "M2", "B", 1, 25.0)
+        .connect("c0", "l0", 0, "l1", 0, Priority::Major)
+        .connect("c1", "l1", 0, "l2", 0, Priority::Major);
+    // Inject a backwards -180° miter connector at c0, a 0.08 m internal -180° offset fold inside l1,
+    // and a 3.5 m sideways Z-loop connector at c1.
+    b.connector_mut("c0").geometry = vec![[100.05, 0.0, 0.0], [99.90, 0.0, 0.0]];
+    b.link_mut("l1").lanes[0].geometry = vec![
+        [100.0, 0.0, 0.0],
+        [150.0, 0.0, 0.0],
+        [149.92, 0.0, 0.0],
+        [200.0, 0.0, 0.0],
+    ];
+    b.connector_mut("c1").geometry = vec![
+        [200.0, 0.0, 0.0],
+        [200.6, 0.4, 0.0],
+        [199.4, 3.1, 0.0],
+        [200.0, 3.5, 0.0],
+    ];
+    b.link_mut("l2").lanes[0].geometry = vec![[200.0, 3.5, 0.0], [300.0, 3.5, 0.0]];
+
+    let mut s = sim(&b, quiet());
+    let mut truck = car();
+    truck.length = 12.0;
+    s.place_vehicle("l0", 0, 75.0, 20.0, "l2", truck).unwrap();
+
+    let mut snap = Vec::new();
+    for step in 0..100 {
+        s.step();
+        s.snapshot_into(&mut snap);
+        if snap.is_empty() {
+            break;
+        }
+        let heading = f64::from(snap[3]);
+        assert!(
+            heading.abs() < 0.30,
+            "step {step}: vehicle heading snapped to {:.1} deg (expected near 0 deg)",
+            heading.to_degrees()
+        );
+    }
+}

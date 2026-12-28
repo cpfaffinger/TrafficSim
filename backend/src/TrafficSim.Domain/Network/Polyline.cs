@@ -109,6 +109,24 @@ public static class Polyline
             result.Add(points[i] + (miter * (offset * scale)));
         }
 
+        // Collapse interior offset folds where closely spaced curve vertices cross over on the inside of
+        // a bend, producing a tiny -180° reversed micro-segment.
+        for (var i = 1; i < result.Count - 1; i++)
+        {
+            var orig = points[i] - points[i - 1];
+            var off = result[i] - result[i - 1];
+            if ((orig.X * off.X) + (orig.Y * off.Y) < -1e-6)
+            {
+                var mid = (result[i - 1] + result[i]) * 0.5;
+                if (i - 1 > 0)
+                {
+                    result[i - 1] = mid;
+                }
+
+                result[i] = mid;
+            }
+        }
+
         return result;
     }
 

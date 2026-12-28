@@ -48,14 +48,87 @@ function laneWidth(ctx: BuildContext, linkId: string, index: number): number {
   return ctx.links.get(linkId)?.lanes[index]?.width ?? 3;
 }
 
-/** Edges of a connector ribbon whose width tapers linearly from the incoming to the outgoing lane. */
+function endDirection(line: readonly Vec3[], atEnd: boolean): [number, number] | null {
+  if (line.length < 2) return null;
+  if (atEnd) {
+    for (let i = line.length - 1; i > 0; i--) {
+      const dx = line[i]![0] - line[i - 1]![0];
+      const dy = line[i]![1] - line[i - 1]![1];
+      const l = Math.hypot(dx, dy);
+      if (l > 1e-4) return [dx / l, dy / l];
+    }
+  } else {
+    for (let i = 0; i < line.length - 1; i++) {
+      const dx = line[i + 1]![0] - line[i]![0];
+      const dy = line[i + 1]![1] - line[i]![1];
+      const l = Math.hypot(dx, dy);
+      if (l > 1e-4) return [dx / l, dy / l];
+    }
+  }
+  return null;
+}
+
+/**
+ * Edges of a connector ribbon whose width tapers linearly from the incoming to the outgoing lane.
+ * Endpoints are welded directly to the incoming lane's end edges and outgoing lane's start edges so
+ * ribbons meet their lanes seamlessly, and degenerate/backwards/sideways seam connectors collapse to
+ * a clean flush quad without protruding miter ears.
+ */
 export function connectorEdges(ctx: BuildContext, c: Connector): { left: Vec3[]; right: Vec3[] } {
+  const fromLane = ctx.links.get(c.fromLink)?.lanes[c.fromLane];
+  const toLane = ctx.links.get(c.toLink)?.lanes[c.toLane];
+  const fromEdges = fromLane ? laneEdges(fromLane) : null;
+  const toEdges = toLane ? laneEdges(toLane) : null;
+  const flEnd = fromEdges?.left.at(-1);
+  const frEnd = fromEdges?.right.at(-1);
+  const tlStart = toEdges?.left[0];
+  const trStart = toEdges?.right[0];
+
+  const cum = cumulativeLengths(c.geometry);
+  const total = cum.at(-1) ?? 0;
+
+  if (flEnd && frEnd && tlStart && trStart && fromLane && toLane) {
+    const fromDir = endDirection(fromLane.geometry, true);
+    const toDir = endDirection(toLane.geometry, false);
+    const dirDot = fromDir && toDir ? fromDir[0] * toDir[0] + fromDir[1] * toDir[1] : 0;
+
+    // Detect short miter seams or sideways/backwards Z-loop Beziers between nearly collinear lanes.
+    let degenerateSeam = total < 1.5 || c.geometry.length < 2;
+    if (!degenerateSeam && fromDir && toDir && dirDot > 0.5) {
+      const ax = fromDir[0] + toDir[0];
+      const ay = fromDir[1] + toDir[1];
+      const al = Math.hypot(ax, ay) || 1;
+      const avgX = ax / al;
+      const avgY = ay / al;
+      for (let i = 0; i < c.geometry.length - 1; i++) {
+        const dx = c.geometry[i + 1]![0] - c.geometry[i]![0];
+        const dy = c.geometry[i + 1]![1] - c.geometry[i]![1];
+        const sl = Math.hypot(dx, dy);
+        if (sl > 1e-4 && (dx * avgX + dy * avgY) / sl < 0.35) {
+          degenerateSeam = true;
+          break;
+        }
+      }
+    }
+
+    if (degenerateSeam) {
+      return { left: [flEnd, tlStart], right: [frEnd, trStart] };
+    }
+  }
+
   const w0 = laneWidth(ctx, c.fromLink, c.fromLane);
   const w1 = laneWidth(ctx, c.toLink, c.toLane);
-  const cum = cumulativeLengths(c.geometry);
-  const total = cum.at(-1) || 1;
-  const half = cum.map((s) => (w0 + (w1 - w0) * (s / total)) / 2);
-  return { left: offsetPolyline(c.geometry, half.map((h) => -h)), right: offsetPolyline(c.geometry, half) };
+  const safeTotal = total || 1;
+  const half = cum.map((s) => (w0 + (w1 - w0) * (s / safeTotal)) / 2);
+  const left = offsetPolyline(c.geometry, half.map((h) => -h));
+  const right = offsetPolyline(c.geometry, half);
+  if (flEnd && frEnd && tlStart && trStart && left.length >= 2 && right.length >= 2) {
+    left[0] = flEnd;
+    right[0] = frEnd;
+    left[left.length - 1] = tlStart;
+    right[right.length - 1] = trStart;
+  }
+  return { left, right };
 }
 
 /** Convex hull of the lane edge points where movements enter and leave the node. */

@@ -43,4 +43,10 @@ describe('driverView', () => {
     expect(second.telemetry.gradePercent).toBeGreaterThan(0);
     expect(second.telemetry.rollDeg).not.toBe(0);
   });
+
+  it('rejects impossible single-frame 180° heading reversal outliers', () => {
+    const first = stepDriverView(car({ x: 0, y: 0, z: 0, heading: 0, speed: 25 }), null, 0.016);
+    const glitch = stepDriverView(car({ x: 0.4, y: 0, z: 0, heading: Math.PI, speed: 25 }), first.smoother, 0.016);
+    expect(glitch.telemetry.headingDeg).toBeCloseTo(90, 2);
+  });
 });

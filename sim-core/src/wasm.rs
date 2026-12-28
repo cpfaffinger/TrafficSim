@@ -285,7 +285,8 @@ impl NetworkSim {
     }
 
     /// Debug snapshot (#129) of a vehicle (`kind` "vehicle", `id` its number), a link or lane
-    /// ("link"/"lane", `id` the link id, `lane` the index) or a junction ("node") as JSON.
+    /// ("link"/"lane", `id` the link id, `lane` the index), a junction ("node") or the entire
+    /// simulation ("world") as JSON.
     #[wasm_bindgen(js_name = debugJson)]
     pub fn debug_json(&self, kind: &str, id: &str, lane: i32) -> Result<String, JsError> {
         let value = match kind {
@@ -302,9 +303,28 @@ impl NetworkSim {
                 .link_debug(id, u32::try_from(lane).ok())
                 .map_err(|e| JsError::new(&e))?,
             "node" => self.sim.node_debug(id).map_err(|e| JsError::new(&e))?,
-            _ => return Err(JsError::new("kind must be vehicle, link, lane or node")),
+            "world" => self.sim.world_debug(),
+            _ => return Err(JsError::new("kind must be vehicle, link, lane, node or world")),
         };
         Ok(value.to_string())
+    }
+
+    /// Live Smart City signal cluster telemetry (phase role, countdown, per-lane fill sensors).
+    #[wasm_bindgen(js_name = smartSignalsJson)]
+    pub fn smart_signals_json(&self) -> String {
+        self.sim.smart_signals_json()
+    }
+
+    /// Bounded deterministic simulation event log (signal switches, spillbacks, forced entries, stuck).
+    #[wasm_bindgen(js_name = simLogJson)]
+    pub fn sim_log_json(&self) -> String {
+        self.sim.sim_log_json()
+    }
+
+    /// Full reproducible simulation state & log as JSON.
+    #[wasm_bindgen(js_name = worldDebugJson)]
+    pub fn world_debug_json(&self) -> String {
+        self.sim.world_debug_json()
     }
 
     /// Vehicle type catalogue of this run (built-in types plus `vehicleTypes` overrides) as JSON.

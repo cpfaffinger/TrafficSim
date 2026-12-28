@@ -38,8 +38,24 @@
 use super::pedestrians::cause;
 use super::{EntryEvent, STOP_LINE_MARGIN, Simulation};
 use crate::network::NONE;
-use crate::package::{Priority, Turn};
+use crate::package::{Priority, RoadClass, Turn};
 use crate::signals::SignalState;
+
+/// Hierarchy rank of a road class (matches `RoadClasses.Rank` in the backend compiler).
+pub(super) fn road_class_rank(c: RoadClass) -> u8 {
+    match c {
+        RoadClass::Motorway => 10,
+        RoadClass::Trunk => 9,
+        RoadClass::Primary => 8,
+        RoadClass::Secondary => 7,
+        RoadClass::Tertiary => 6,
+        RoadClass::MotorwayLink | RoadClass::TrunkLink => 5,
+        RoadClass::PrimaryLink | RoadClass::SecondaryLink | RoadClass::TertiaryLink => 4,
+        RoadClass::Unclassified | RoadClass::Road => 3,
+        RoadClass::Residential | RoadClass::Busway => 2,
+        RoadClass::LivingStreet | RoadClass::Service | RoadClass::Unknown => 1,
+    }
+}
 
 /// Within this time (s) of its conflict zone, a committed vehicle lets a committed conflicting
 /// vehicle go first that can reach its own zone earlier.
@@ -292,16 +308,33 @@ impl Simulation {
     fn claim(&mut self, i: usize, c: u32, forced: bool) {
         self.conn_claims[c as usize] += 1;
         self.conn_last_claim[c as usize] = self.time;
-        let v = &mut self.vehicles[i];
-        v.claimed = c;
-        v.wait = 0.0;
+        let (vid, wait) = {
+            let v = &mut self.vehicles[i];
+            let wait = v.wait;
+            v.claimed = c;
+            v.wait = 0.0;
+            (v.id, wait)
+        };
         if forced {
             self.counters.forced_entries += 1;
+            let cid = self.net.connectors[c as usize].id.clone();
+            let node = self.net.nodes[self.net.connectors[c as usize].node as usize]
+                .id
+                .clone();
+            self.push_log(
+                super::SimLogKind::ForcedEntry,
+                serde_json::json!({
+                    "vehicle": vid,
+                    "connector": cid,
+                    "node": node,
+                    "wait": (wait * 10.0).round() / 10.0,
+                }),
+            );
         }
         if self.log_events {
             let group = self.net.connectors[c as usize].signal_group;
             self.entry_log.push(EntryEvent {
-                vehicle: v.id,
+                vehicle: vid,
                 connector: c,
                 time: self.time,
                 signal: (group != NONE).then(|| self.signal_state[group as usize]),
@@ -709,7 +742,19 @@ impl Simulation {
                 return b.priority == Priority::Signal;
             }
             // Permissive movements (left turns) yield to the conflicting movements of rank 1.
-            return turn_rank(a.turn) < turn_rank(b.turn);
+            let (ta, tb) = (turn_rank(a.turn), turn_rank(b.turn));
+            if ta != tb {
+                return ta < tb;
+            }
+            // When two straight/through movements can be green simultaneously (e.g. an internal
+            // ramp link crossing the opposite carriageway of a dual carriageway), the lower road
+            // class yields to the main through road.
+            if self.net.signals.groups_overlap(a.signal_group, b.signal_group) {
+                let ra = road_class_rank(self.net.links[a.from_link as usize].road_class);
+                let rb = road_class_rank(self.net.links[b.from_link as usize].road_class);
+                return ra < rb;
+            }
+            return false;
         }
         let (la, lb) = (priority_level(a.priority), priority_level(b.priority));
         if la != lb {

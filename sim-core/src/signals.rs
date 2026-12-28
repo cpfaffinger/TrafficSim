@@ -116,6 +116,19 @@ impl SignalPlans {
         state
     }
 
+    /// Whether two signal groups ever have overlapping green intervals.
+    pub fn groups_overlap(&self, a: u32, b: u32) -> bool {
+        if a == b {
+            return true;
+        }
+        let (Some(ga), Some(gb)) = (self.groups.get(a as usize), self.groups.get(b as usize)) else {
+            return false;
+        };
+        ga.green
+            .iter()
+            .any(|&(s1, e1)| gb.green.iter().any(|&(s2, e2)| s1 < e2 && s2 < e1))
+    }
+
     /// Writes the aspect of every group into `out` (resized to the group count).
     pub fn states_into(&self, time: f64, out: &mut Vec<SignalState>) {
         out.clear();

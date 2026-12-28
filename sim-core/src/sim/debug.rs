@@ -163,6 +163,57 @@ impl Simulation {
             "node": {"id": net.nodes[n as usize].id, "control": format!("{:?}", net.nodes[n as usize].control)},
             "connectors": connectors,
             "waitingVehicles": waiting,
+            "smartSignal": self.smart_signals_telemetry().into_iter().find(|s| s.nodes.iter().any(|id| id == node_id)),
         }))
+    }
+
+    /// Complete reproducible snapshot of the entire simulation: reproducibility metadata (seed,
+    /// step, time, dt, checksum, config), live KPIs, full summary, phenomena events, all smart
+    /// signal controllers & lane sensors, structured event log and every active vehicle.
+    pub fn world_debug(&self) -> Value {
+        let config_val: Value = serde_json::from_str(&self.config_json).unwrap_or_else(|_| json!({}));
+        let summary_val: Value = serde_json::from_str(&self.summary_json()).unwrap_or(Value::Null);
+        let events_val: Value = serde_json::from_str(&self.events_json()).unwrap_or(Value::Null);
+        let vehicles: Vec<Value> = self
+            .vehicles
+            .iter()
+            .map(|v| {
+                let mut state = self.vehicle_state(v);
+                let route = &self.routes[v.route as usize];
+                state["route"] = json!(
+                    route
+                        .iter()
+                        .map(|&l| self.net.links[l as usize].id.as_str())
+                        .collect::<Vec<_>>()
+                );
+                state["routePos"] = json!(v.route_pos);
+                state
+            })
+            .collect();
+        json!({
+            "kind": "world",
+            "format": "trafficsim-sim-debug-v1",
+            "reproducibility": {
+                "seed": self.seed,
+                "step": self.steps,
+                "time": self.time,
+                "timeOfDay": self.time_of_day(),
+                "dt": self.dt,
+                "stateChecksum": format!("{:016x}", self.state_checksum()),
+                "config": config_val,
+                "signalControl": self.config.signal_control,
+            },
+            "stats": self.stats(),
+            "summary": summary_val,
+            "events": events_val,
+            "signals": self.smart_signals_telemetry(),
+            "log": self.sim_log,
+            "vehicleCount": vehicles.len(),
+            "vehicles": vehicles,
+        })
+    }
+
+    pub fn world_debug_json(&self) -> String {
+        self.world_debug().to_string()
     }
 }

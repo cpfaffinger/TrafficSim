@@ -3202,6 +3202,86 @@ fn actuated_greens_gap_out_and_respect_min_and_max_green() {
     assert!(e.contains("no signal controller"), "{e}");
 }
 
+#[test]
+fn smart_signals_prioritize_main_road_expose_sensors_and_are_reproducible() {
+    let mut b = signal_crossroads();
+    // Make E-W a trunk main corridor and N-S a trunk_link ramp so Smart mode classifies Main vs Turn.
+    for link in &mut b.package.links {
+        if link.id.starts_with('W') || link.id.starts_with('E') {
+            link.road_class = crate::package::RoadClass::Trunk;
+        } else {
+            link.road_class = crate::package::RoadClass::TrunkLink;
+        }
+    }
+    // Add an always-green clearance group (`:ga`) to verify it never turns red.
+    b.package.signals[0].groups.push(crate::package::SignalGroup {
+        id: "C:ga".into(),
+        green: vec![[0.0, 60.0]],
+        amber: 3.0,
+    });
+
+    let cfg_json = r#"{
+        "defaultDemand": 0,
+        "demand": {"W": 700, "E": 700, "N": 120, "S": 120},
+        "signalControl": {
+            "actuated": true,
+            "mode": "smart",
+            "minGreen": 6,
+            "maxGreen": 45,
+            "turnMaxGreen": 16,
+            "extension": 2.5,
+            "priorityBias": 1.3
+        }
+    }"#;
+    let cfg = SimConfig::from_json(cfg_json).unwrap();
+    let net = b.network();
+
+    let mut s1 = Simulation::new(net.clone(), cfg.clone(), 77).unwrap();
+    let mut s2 = Simulation::new(net, cfg, 77).unwrap();
+    for _ in 0..6000 {
+        s1.step();
+        s2.step();
+        // Always-green group (index 2) must never be turned red or amber by smart control.
+        assert_eq!(s1.signal_states()[2], SignalState::Green as u8);
+    }
+
+    // Bit-identical determinism across state, log and world debug JSON.
+    assert_eq!(s1.state_checksum(), s2.state_checksum());
+    assert_eq!(s1.sim_log_json(), s2.sim_log_json());
+    assert_eq!(s1.world_debug_json(), s2.world_debug_json());
+
+    let telemetry = s1.smart_signals_telemetry();
+    assert_eq!(telemetry.len(), 1);
+    let ctrl = &telemetry[0];
+    assert_eq!(ctrl.mode, "smart");
+    assert_eq!(
+        ctrl.phase_count, 2,
+        "always-green group must not become a third phase"
+    );
+    assert!(ctrl.switches > 4, "controller should switch phases: {ctrl:?}");
+    assert!(!ctrl.detectors.is_empty());
+    assert!(
+        ctrl.phases.iter().any(|p| p.role == super::PhaseRole::Main)
+            && ctrl.phases.iter().any(|p| p.role != super::PhaseRole::Main),
+        "expected distinct Main and Turn/Secondary roles: {:?}",
+        ctrl.phases
+    );
+
+    // Structured log records signal switches; world debug export carries reproducibility block & log.
+    assert!(
+        s1.sim_log()
+            .iter()
+            .any(|e| e.kind == super::SimLogKind::SignalSwitch),
+        "expected signal switch log entries"
+    );
+    let world = s1.world_debug();
+    assert_eq!(world["format"], "trafficsim-sim-debug-v1");
+    assert_eq!(world["reproducibility"]["seed"], 77);
+    assert_eq!(world["reproducibility"]["step"], 6000);
+    assert!(world["signals"].as_array().unwrap().len() == 1);
+    assert!(!world["log"].as_array().unwrap().is_empty());
+}
+
 // ---------------------------------------------------------------- #81 motorway behaviour
 
 use crate::synth::{lane_drop, motorway_merge, weaving};

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::demand::{
     EntrySpec, OdEntry, ResidentialConfig, RoadClassProfilePatch, RoadClassProfiles, TimeOfDay, TimeProfile,
@@ -208,7 +208,7 @@ impl Default for MergingConfig {
 }
 
 /// Which signal controllers run actuated: `true` (all), `false` (none) or a list of node ids.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum ActuatedSelection {
     All(bool),
@@ -230,11 +230,37 @@ impl ActuatedSelection {
     }
 }
 
-/// Vehicle-actuated signal control (#82). Fixed-time plans stay the default.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+/// Control mode for actuated signal controllers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SignalMode {
+    /// Classic vehicle-actuated control (uniform min/max green, gap-out / max-out).
+    #[default]
+    Actuated,
+    /// Smart City adaptive control: main-road priority, queue/fill sensors per lane,
+    /// dynamic green scaling, empty turn-phase skipping and spillback relief.
+    Smart,
+}
+
+/// Per-intersection signal control override (keyed by node id or cluster root id).
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SignalNodeOverride {
+    pub mode: Option<SignalMode>,
+    pub min_green: Option<f64>,
+    pub max_green: Option<f64>,
+    pub extension: Option<f64>,
+    pub priority_bias: Option<f64>,
+    pub turn_max_green: Option<f64>,
+}
+
+/// Vehicle-actuated and Smart City adaptive signal control (#82). Fixed-time plans stay the default.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SignalControlConfig {
     pub actuated: ActuatedSelection,
+    /// Strategy used by actuated controllers (`actuated` or `smart`).
+    pub mode: SignalMode,
     /// Minimum and maximum green time of a phase (s).
     pub min_green: f64,
     pub max_green: f64,
@@ -245,17 +271,30 @@ pub struct SignalControlConfig {
     pub detector_length: f64,
     /// All-red clearance between phases (s).
     pub all_red: f64,
+    /// Main-road priority bias in Smart mode (0.5..=2.0; >1 gives main through phases more green).
+    pub priority_bias: f64,
+    /// Maximum green cap for secondary ramp / dedicated turn phases in Smart mode (s).
+    pub turn_max_green: f64,
+    /// Lane fill ratio [0.2, 1.0] above which a turn lane / ramp triggers spillback priority relief.
+    pub spillback_threshold: f64,
+    /// Optional per-intersection timing overrides (by node id).
+    pub overrides: BTreeMap<String, SignalNodeOverride>,
 }
 
 impl Default for SignalControlConfig {
     fn default() -> Self {
         Self {
             actuated: ActuatedSelection::default(),
+            mode: SignalMode::Actuated,
             min_green: 7.0,
             max_green: 60.0,
             extension: 3.0,
             detector_length: 30.0,
             all_red: 2.0,
+            priority_bias: 1.2,
+            turn_max_green: 22.0,
+            spillback_threshold: 0.75,
+            overrides: BTreeMap::new(),
         }
     }
 }
@@ -574,12 +613,41 @@ impl SimConfig {
             s.extension,
             s.detector_length,
             s.all_red,
+            s.priority_bias,
+            s.turn_max_green,
+            s.spillback_threshold,
         ];
         if !finite.iter().all(|v| v.is_finite() && *v >= 0.0)
             || s.min_green > s.max_green
             || s.max_green <= 0.0
+            || !(0.5..=2.0).contains(&s.priority_bias)
+            || s.turn_max_green <= 0.0
+            || !(0.2..=1.0).contains(&s.spillback_threshold)
         {
-            return Err("signalControl needs non-negative times with 0 < minGreen ≤ maxGreen".into());
+            return Err("signalControl needs non-negative times with 0 < minGreen ≤ maxGreen, priorityBias in [0.5, 2], turnMaxGreen > 0 and spillbackThreshold in [0.2, 1]".into());
+        }
+        for (node, o) in &s.overrides {
+            for (name, val) in [
+                ("minGreen", o.min_green),
+                ("maxGreen", o.max_green),
+                ("extension", o.extension),
+                ("turnMaxGreen", o.turn_max_green),
+            ] {
+                if let Some(v) = val
+                    && !(v.is_finite() && v >= 0.0)
+                {
+                    return Err(format!(
+                        "signalControl.overrides.{node}.{name} must be finite and non-negative"
+                    ));
+                }
+            }
+            if let Some(b) = o.priority_bias
+                && !(0.5..=2.0).contains(&b)
+            {
+                return Err(format!(
+                    "signalControl.overrides.{node}.priorityBias must be in [0.5, 2]"
+                ));
+            }
         }
         self.transit.validate()?;
         self.pedestrians.validate(&self.curves)?;

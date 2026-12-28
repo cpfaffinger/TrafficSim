@@ -31,13 +31,14 @@ mod pedestrians;
 mod perception;
 mod reroute;
 mod transit;
+pub use actuated::{DetectorTelemetry, PhaseRole, PhaseTelemetry, SmartSignalTelemetry, Stage};
 pub use observe::{
     ApproachMetrics, EventCounts, JunctionMetrics, LinkMetrics, MovementMetrics, NetworkKpis, Summary,
 };
 pub use pedestrians::{CrossingMetrics, PEDESTRIAN_STRIDE, PedestrianStats, PedestrianSummary};
 pub use transit::TransitLineMetrics;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde::Serialize;
 
@@ -338,6 +339,31 @@ pub struct EntryEvent {
     pub forced: bool,
 }
 
+/// Maximum entries retained in the structured simulation event log (ring buffer).
+const MAX_SIM_LOG_ENTRIES: usize = 2000;
+
+/// Kind of structured simulation log event (deterministic, reproducible, exportable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SimLogKind {
+    SignalSwitch,
+    SpillbackAlert,
+    ForcedEntry,
+    StuckRemoved,
+    Stranded,
+}
+
+/// One structured entry in the simulation event log.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimLogEntry {
+    pub seq: u64,
+    pub step: u64,
+    pub time: f64,
+    pub kind: SimLogKind,
+    pub details: serde_json::Value,
+}
+
 /// A running simulation.
 #[derive(Debug, Clone)]
 pub struct Simulation {
@@ -347,6 +373,8 @@ pub struct Simulation {
     informed: Router,
     travel_times: reroute::TravelTimes,
     config: SimConfig,
+    /// Original config JSON string passed to `from_json` (for exact reproduction in exports).
+    config_json: String,
     dt: f64,
     time: f64,
     steps: u64,
@@ -376,12 +404,15 @@ pub struct Simulation {
     history: Vec<perception::History>,
     /// Run metrics (#57, #58, #62), `None` when disabled.
     metrics: Option<Box<Metrics>>,
-    /// Vehicle-actuated signal controllers (#82).
+    /// Coordinated signal cluster controllers (active when actuated/smart, passive otherwise).
     actuated: Vec<actuated::Controller>,
     scratch_acc: Vec<f64>,
     log_events: bool,
     lane_change_log: Vec<LaneChangeEvent>,
     entry_log: Vec<EntryEvent>,
+    /// Bounded structured simulation log (for live inspection and reproducible debug exports).
+    sim_log: VecDeque<SimLogEntry>,
+    next_log_seq: u64,
     /// Buses on public transport lines (#85).
     transit: transit::Transit,
     /// Pedestrians at crossings (ADR-0020), `None` without crossings or when disabled.
@@ -471,7 +502,13 @@ impl Simulation {
     pub fn from_json(package_json: &str, config_json: &str, seed: u64) -> Result<Self, String> {
         let net = Network::from_json(package_json).map_err(|e| e.0)?;
         let config = SimConfig::from_json(config_json)?;
-        Self::new(net, config, seed)
+        let mut sim = Self::new(net, config, seed)?;
+        sim.config_json = if config_json.trim().is_empty() {
+            "{}".into()
+        } else {
+            config_json.to_string()
+        };
+        Ok(sim)
     }
 
     pub fn new(net: Network, config: SimConfig, seed: u64) -> Result<Self, String> {
@@ -492,7 +529,9 @@ impl Simulation {
                 }
             }
         }
-        let actuated = actuated::Controller::build(&net, |id| config.signal_control.actuated.includes(id));
+        let actuated = actuated::Controller::build_all(&net, &config.signal_control, |id| {
+            config.signal_control.actuated.includes(id)
+        });
         let peds = pedestrians::Pedestrians::build(&net, &config, seed, demand.start_time)?;
         let segments = net.segment_count();
         let connectors = net.connectors.len();
@@ -502,6 +541,7 @@ impl Simulation {
             travel_times: reroute::TravelTimes::new(&net, &config),
             dt: config.time_step,
             config,
+            config_json: "{}".into(),
             time: 0.0,
             steps: 0,
             vehicles: Vec::new(),
@@ -527,12 +567,37 @@ impl Simulation {
             log_events: false,
             lane_change_log: Vec::new(),
             entry_log: Vec::new(),
+            sim_log: VecDeque::new(),
+            next_log_seq: 1,
             transit: transit::Transit::default(),
             peds,
             net,
         };
         sim.init_transit()?;
         Ok(sim)
+    }
+
+    pub(super) fn push_log(&mut self, kind: SimLogKind, details: serde_json::Value) {
+        if self.sim_log.len() >= MAX_SIM_LOG_ENTRIES {
+            self.sim_log.pop_front();
+        }
+        let seq = self.next_log_seq;
+        self.next_log_seq += 1;
+        self.sim_log.push_back(SimLogEntry {
+            seq,
+            step: self.steps,
+            time: (self.time * 100.0).round() / 100.0,
+            kind,
+            details,
+        });
+    }
+
+    pub fn sim_log(&self) -> &VecDeque<SimLogEntry> {
+        &self.sim_log
+    }
+
+    pub fn sim_log_json(&self) -> String {
+        serde_json::to_string(&self.sim_log).unwrap_or_else(|_| "[]".into())
     }
 
     pub fn network(&self) -> &Network {
@@ -1024,6 +1089,7 @@ impl Simulation {
         let mut metrics = self.metrics.as_deref_mut();
         let lane_count = net.lane_count() as u32;
         let step = self.steps;
+        let mut log_events_buf: Vec<(SimLogKind, serde_json::Value)> = Vec::new();
         for v in &mut self.vehicles {
             let old = (v.seg, v.pos, v.speed);
             let (dist, speed) = ballistic(v.speed, v.acc, dt);
@@ -1059,6 +1125,20 @@ impl Simulation {
                                     .record(net.lanes[v.seg as usize].link, arrival_time - v.link_enter);
                             } else {
                                 counters.stranded += 1;
+                                let seg_id = if net.is_lane(v.seg) {
+                                    let la = &net.lanes[v.seg as usize];
+                                    format!("{}:{}", net.links[la.link as usize].id, la.index)
+                                } else {
+                                    format!("seg:{}", v.seg)
+                                };
+                                log_events_buf.push((
+                                    SimLogKind::Stranded,
+                                    serde_json::json!({
+                                        "vehicle": v.id,
+                                        "segment": seg_id,
+                                        "lost": v.lost,
+                                    }),
+                                ));
                             }
                             v.alive = false;
                             break;
@@ -1160,6 +1240,22 @@ impl Simulation {
                 })
             } {
                 counters.removed_stuck += 1;
+                let seg_id = if net.is_lane(v.seg) {
+                    let la = &net.lanes[v.seg as usize];
+                    format!("{}:{}", net.links[la.link as usize].id, la.index)
+                } else if let Some(c) = net.segment_connector(v.seg) {
+                    net.connectors[c as usize].id.clone()
+                } else {
+                    format!("seg:{}", v.seg)
+                };
+                log_events_buf.push((
+                    SimLogKind::StuckRemoved,
+                    serde_json::json!({
+                        "vehicle": v.id,
+                        "segment": seg_id,
+                        "standingStill": (v.still * 10.0).round() / 10.0,
+                    }),
+                ));
                 v.alive = false;
             }
             if v.speed < cells::STOP_SPEED {
@@ -1207,6 +1303,9 @@ impl Simulation {
             }
         }
         self.remove_departed();
+        for (kind, details) in log_events_buf {
+            self.push_log(kind, details);
+        }
     }
 
     /// Drops departed vehicles, keeping the order of the others (and their histories). The lane
@@ -1459,8 +1558,10 @@ impl Simulation {
             h.f64(t);
         }
         for c in &self.actuated {
-            h.u64(c.phase as u64);
-            h.f64(c.since);
+            if c.active {
+                h.u64(c.phase as u64);
+                h.f64(c.since);
+            }
         }
         h.f64(c.travel_time_sum);
         self.transit.hash(&mut h);

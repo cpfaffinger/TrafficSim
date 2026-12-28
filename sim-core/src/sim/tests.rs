@@ -2844,7 +2844,7 @@ fn golden_runs() {
             3000,
             0xbe61_cd6b_93a7_2706,
         ),
-        ("fixture", busy_fixture(42), 3000, 0x025c_d00f_b978_c262),
+        ("fixture", busy_fixture(42), 3000, 0x07dc_5e6a_8a7d_78c6),
         (
             "t-junction",
             sim(&t_junction(Priority::Minor), with_demand(600.0)),
@@ -2861,7 +2861,7 @@ fn golden_runs() {
             "driver-profiles",
             Simulation::new(fixture_network(), profiles, 42).unwrap(),
             3000,
-            0x8e61_a884_9da5_3164,
+            0x5e50_d141_3f1d_aa76,
         ),
         (
             "od-matrix",
@@ -3741,4 +3741,71 @@ fn live_demand_scale_and_cycle_adjust_without_resetting_run() {
     // Reject invalid scales.
     assert!(s.set_demand_scale(-0.1).is_err());
     assert!(s.set_demand_scale(6.0).is_err());
+}
+
+#[test]
+fn motorway_traffic_prefers_through_corridor_and_avoids_opposite_carriageway_uturns() {
+    use crate::package::RoadClass;
+
+    let mut b = NetBuilder::new();
+    // Dual-carriageway motorway: eastbound at y = 0, westbound at y = 20, with an interchange at x = 500
+    // allowing off-ramp to a 1-lane primary side road AND a turnaround ramp back onto westbound.
+    b.node("W_IN", 0.0, 0.0, NodeControl::Boundary)
+        .node("W_OUT", 0.0, 20.0, NodeControl::Boundary)
+        .node("J_E", 500.0, 0.0, NodeControl::None)
+        .node("J_W", 500.0, 20.0, NodeControl::None)
+        .node("E_OUT", 1000.0, 0.0, NodeControl::Boundary)
+        .node("SIDE", 500.0, -400.0, NodeControl::Boundary)
+        .link("a1_e_in", "W_IN", "J_E", 3, 36.1)
+        .link("a1_e_out", "J_E", "E_OUT", 3, 36.1)
+        .link("a1_w_out", "J_W", "W_OUT", 3, 36.1)
+        .link("loop_uturn", "J_E", "J_W", 1, 13.9)
+        .link("side_out", "J_E", "SIDE", 1, 16.7)
+        .connect("c_thru_0", "a1_e_in", 0, "a1_e_out", 0, Priority::Major)
+        .connect("c_thru_1", "a1_e_in", 1, "a1_e_out", 1, Priority::Major)
+        .connect("c_thru_2", "a1_e_in", 2, "a1_e_out", 2, Priority::Major)
+        .connect("c_side", "a1_e_in", 0, "side_out", 0, Priority::Minor)
+        .connect("c_loop", "a1_e_in", 0, "loop_uturn", 0, Priority::Minor)
+        .connect("c_back", "loop_uturn", 0, "a1_w_out", 0, Priority::Minor);
+    b.link_mut("a1_e_in").road_class = RoadClass::Motorway;
+    b.link_mut("a1_e_out").road_class = RoadClass::Motorway;
+    b.link_mut("a1_w_out").road_class = RoadClass::Motorway;
+    b.link_mut("loop_uturn").road_class = RoadClass::MotorwayLink;
+    b.link_mut("side_out").road_class = RoadClass::Primary;
+
+    let cfg = SimConfig {
+        demand: BTreeMap::from([("W_IN".to_string(), 3600.0)]),
+        ..quiet()
+    };
+    let mut s = sim(&b, cfg);
+    let net = s.network().clone();
+    let mut to_east = 0usize;
+    let mut to_side = 0usize;
+    let mut to_uturn = 0usize;
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..10 {
+        s.run(300);
+        for v in s.vehicles() {
+            if seen.insert(v.id) {
+                let dest = *s.route_of(v).last().unwrap();
+                match net.links[dest as usize].id.as_str() {
+                    "a1_e_out" => to_east += 1,
+                    "side_out" => to_side += 1,
+                    "a1_w_out" => to_uturn += 1,
+                    other => panic!("unexpected destination {other}"),
+                }
+            }
+        }
+    }
+    let total = to_east + to_side + to_uturn;
+    assert!(total >= 150, "expected traffic, got {total}");
+    assert_eq!(to_uturn, 0, "no opposite-carriageway U-turns allowed");
+    assert!(
+        to_east * 100 / total >= 70,
+        "motorway through-traffic must dominate: east={to_east}, side={to_side}"
+    );
+    assert!(
+        to_side >= 3,
+        "side road should still receive realistic exit share: east={to_east}, side={to_side}"
+    );
 }

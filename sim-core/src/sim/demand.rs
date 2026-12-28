@@ -27,7 +27,7 @@ use crate::demand::{RoadClassProfiles, TimeProfile, Zone, arrival_after, resolve
 use crate::detmath;
 use crate::driver::{Cdf, Fleet};
 use crate::network::{NONE, Network};
-use crate::package::NodeControl;
+use crate::package::{NodeControl, RoadClass};
 use crate::rng::Pcg32;
 use crate::routing::Fit;
 use crate::vehicle::VehicleParams;
@@ -118,6 +118,99 @@ pub(super) struct Demand {
     pub global_scale: f64,
     /// Optional live dynamic demand-cycle profile overriding per-source time-of-day curves.
     pub override_profile: Option<TimeProfile>,
+}
+
+/// Base capacity per lane (veh/h) used to weight exit attraction in [`destination_desire`].
+fn road_class_attraction(rc: RoadClass) -> f64 {
+    match rc {
+        RoadClass::Motorway => 1400.0,
+        RoadClass::Trunk => 1000.0,
+        RoadClass::Primary => 600.0,
+        RoadClass::Secondary => 400.0,
+        RoadClass::Tertiary => 250.0,
+        RoadClass::MotorwayLink => 180.0,
+        RoadClass::TrunkLink => 120.0,
+        RoadClass::PrimaryLink => 90.0,
+        RoadClass::SecondaryLink => 60.0,
+        RoadClass::TertiaryLink => 45.0,
+        RoadClass::Unclassified => 120.0,
+        RoadClass::Residential => 60.0,
+        RoadClass::Service | RoadClass::Busway => 30.0,
+        RoadClass::LivingStreet => 20.0,
+        RoadClass::Road | RoadClass::Unknown => 150.0,
+    }
+}
+
+/// Whether `exit` is an opposite-carriageway U-turn right beside `entry` (e.g. entering a divided
+/// motorway eastbound and looping through an interchange to exit westbound on the opposite lanes).
+fn is_opposite_carriageway_uturn(net: &Network, entry: u32, exit: u32, route_len: f64) -> bool {
+    let e_lane = net.links[entry as usize].first_lane;
+    let x_lane = net.links[exit as usize].first_lane;
+    let (p_in, d_in) = net.point_at(e_lane, 0.0);
+    let (p_out, d_out) = net.point_at(x_lane, net.seg_length[x_lane as usize]);
+    let dx = p_out[0] - p_in[0];
+    let dy = p_out[1] - p_in[1];
+    let sdist = (dx * dx + dy * dy).sqrt();
+    let dot_dir = d_in[0] * d_out[0] + d_in[1] * d_out[1];
+    dot_dir < -0.5 && sdist < 250.0 && route_len > (2.0 * sdist).max(300.0)
+}
+
+/// Natural driver desire weight from boundary `entry` to boundary `exit` along `route`.
+///
+/// Uses only IEEE-754 basic operations (`+`, `−`, `×`, `÷`, `√`) for bit-identical determinism
+/// between native Rust and WebAssembly:
+/// 1. Excludes opposite-carriageway U-turns (`0.0`).
+/// 2. Weights exits by road capacity (`attraction(road_class) * lanes`, with truncated `*_link`
+///    boundary stubs discounted).
+/// 3. Steeply penalizes boomerang detours (`route_len / straight_distance > 2.0`), while leaving
+///    normal urban turns and roundabouts (`detour <= 2.0`) untouched.
+/// 4. Suppresses sharp backward reversals (`dot_dir < -0.2`, >101°), while giving high-speed
+///    motorways and trunks a through-corridor continuity bonus.
+fn destination_desire(net: &Network, entry: u32, exit: u32, route: &[u32]) -> f64 {
+    let route_len: f64 = route.iter().map(|&l| net.links[l as usize].length).sum();
+    if is_opposite_carriageway_uturn(net, entry, exit, route_len) {
+        return 0.0;
+    }
+    let en = &net.links[entry as usize];
+    let ex = &net.links[exit as usize];
+    let (p_in, d_in) = net.point_at(en.first_lane, 0.0);
+    let (p_out, d_out) = net.point_at(ex.first_lane, net.seg_length[ex.first_lane as usize]);
+    let dx = p_out[0] - p_in[0];
+    let dy = p_out[1] - p_in[1];
+    let sdist = (dx * dx + dy * dy).sqrt();
+    let dot_dir = (d_in[0] * d_out[0] + d_in[1] * d_out[1]).clamp(-1.0, 1.0);
+    let detour = route_len / sdist.max(1.0);
+
+    let cap = road_class_attraction(ex.road_class) * f64::from(ex.lane_count.max(1));
+
+    // Directness & reversal suppression apply on regional/corridor trips (>= 300 m) so tiny
+    // single-block urban grids are not distorted while highway/interchange boomerangs decay steeply.
+    let (directness, rev) = if route_len >= 300.0 {
+        let excess = (detour - 2.0).max(0.0);
+        let t = 1.0 + 1.5 * excess;
+        let t2 = t * t;
+        let directness = 1.0 / (t2 * t2);
+        let rev = if dot_dir >= -0.2 {
+            1.0
+        } else {
+            let u = ((-0.2 - dot_dir) / 0.8).clamp(0.0, 1.0);
+            ((1.0 - u) * (1.0 - u)).max(0.02)
+        };
+        (directness, rev)
+    } else {
+        (1.0, 1.0)
+    };
+
+    // Corridor continuity for high-speed highways (motorway / trunk).
+    let is_highway = |rc: RoadClass| matches!(rc, RoadClass::Motorway | RoadClass::Trunk);
+    let corridor = if is_highway(en.road_class) && is_highway(ex.road_class) && dot_dir > 0.5 && detour < 1.35
+    {
+        1.8
+    } else {
+        1.0
+    };
+
+    cap * directness * rev * corridor
 }
 
 /// Cumulative sums of weights.
@@ -618,7 +711,8 @@ impl Simulation {
     }
 
     /// Route to a destination of `set` drawn with `u` among the reachable ones (U-turns back to
-    /// the origin node excluded); `None` if none is reachable.
+    /// the origin node or opposite carriageway excluded when other exits exist); `None` if none
+    /// is reachable.
     fn pick_destination(&mut self, entry: u32, fit: Fit, informed: bool, set: u32, u: f64) -> Option<u32> {
         let key = (
             entry,
@@ -631,16 +725,37 @@ impl Simulation {
             let candidates = self.demand.dest_sets[set as usize].clone();
             let mut list = Vec::new();
             let mut acc = 0.0;
+            let mut fallback = Vec::new();
+            let mut fb_acc = 0.0;
             for (exit, w) in candidates {
                 if w <= 0.0 || self.net.links[exit as usize].to == origin {
                     continue;
                 }
                 if let Some(route) = self.route_id(entry, exit, fit, informed) {
-                    acc += w;
-                    list.push((route, acc));
+                    let route_links = &self.routes[route as usize];
+                    fb_acc += w;
+                    fallback.push((route, fb_acc));
+                    let eff_w = if set == 0 {
+                        w * destination_desire(&self.net, entry, exit, route_links)
+                    } else {
+                        let route_len: f64 = route_links
+                            .iter()
+                            .map(|&l| self.net.links[l as usize].length)
+                            .sum();
+                        if is_opposite_carriageway_uturn(&self.net, entry, exit, route_len) {
+                            0.0
+                        } else {
+                            w
+                        }
+                    };
+                    if eff_w > 0.0 {
+                        acc += eff_w;
+                        list.push((route, acc));
+                    }
                 }
             }
-            self.dest_cache.insert(key, list);
+            self.dest_cache
+                .insert(key, if list.is_empty() { fallback } else { list });
         }
         let list = &self.dest_cache[&key];
         let &(last, total) = list.last()?;

@@ -22,7 +22,72 @@ export type ToNetworkWorker =
   | { type: 'debug'; requestId: number; kind: DebugKind; id: string; lane: number }
   | { type: 'dispose' };
 
-export type DebugKind = 'vehicle' | 'link' | 'lane' | 'node';
+export type DebugKind = 'vehicle' | 'link' | 'lane' | 'node' | 'world';
+
+export type SignalControlMode = 'smart' | 'actuated' | 'fixed';
+
+export type PhaseRole = 'main' | 'secondary' | 'turn';
+
+export type SignalStage = 'green' | 'amber' | 'allRed';
+
+export interface DetectorTelemetry {
+  linkId: string;
+  laneIndex: number;
+  phaseIndex: number;
+  isTurnLane: boolean;
+  occupied: boolean;
+  vehiclesInZone: number;
+  queueVehicles: number;
+  queueMeters: number;
+  fillRatio: number;
+  maxWait: number;
+  detectorLength: number;
+}
+
+export interface PhaseTelemetry {
+  index: number;
+  role: PhaseRole;
+  active: boolean;
+  hasCall: boolean;
+  queueVehicles: number;
+  maxFillRatio: number;
+  maxWait: number;
+  plannedGreen: number;
+  groups: string[];
+}
+
+export interface SmartSignalTelemetry {
+  id: string;
+  nodes: string[];
+  position: [number, number, number];
+  mode: SignalControlMode;
+  phaseIndex: number;
+  phaseCount: number;
+  phaseRole: PhaseRole;
+  stage: SignalStage;
+  elapsed: number;
+  minGreen: number;
+  effectiveMaxGreen: number;
+  estimatedSwitchIn: number | null;
+  nextPhaseIndex: number;
+  decisionReason: string;
+  switches: number;
+  gapOuts: number;
+  maxOuts: number;
+  skippedPhases: number;
+  phases: PhaseTelemetry[];
+  detectors: DetectorTelemetry[];
+}
+
+export type SimLogKind = 'signalSwitch' | 'spillbackAlert' | 'forcedEntry' | 'stuckRemoved' | 'stranded';
+
+export interface SimLogEntry {
+  seq: number;
+  step: number;
+  time: number;
+  kind: SimLogKind;
+  details: Record<string, unknown>;
+}
 
 /** A navigation event of a vehicle (#129). */
 export interface VehicleEvent {
@@ -103,6 +168,12 @@ export interface NetworkFrame {
   pedestrians?: Float32Array;
   /** The watched vehicle (#125): its state, or null once it left; absent when none is watched. */
   vehicle?: VehicleInfo | null;
+  /** Smart City signal cluster telemetry (sent alongside stats frames). */
+  smartSignals?: SmartSignalTelemetry[];
+  /** Latest structured simulation event log (sent alongside stats frames). */
+  simLog?: SimLogEntry[];
+  /** Current state checksum hex (sent alongside stats frames for reproducibility). */
+  checksum?: string;
 }
 
 export type FromNetworkWorker =
@@ -187,7 +258,16 @@ export function vehicleColor(v: Pick<VehicleView, 'speed' | 'flags'>): [number, 
  * Simulation config from UI settings and an optional scenario demand (#115). Without a scenario the
  * sim core's road-class profiles drive the boundary demand. `demandScale` is resolved by the worker.
  */
-export function buildConfig(options: { demandScale: number; truckShare: number; heterogeneity: number }, scenarioDemand?: unknown): string {
+export function buildConfig(
+  options: {
+    demandScale: number;
+    truckShare: number;
+    heterogeneity: number;
+    signalMode?: SignalControlMode;
+    priorityBias?: number;
+  },
+  scenarioDemand?: unknown,
+): string {
   const base: Record<string, unknown> =
     scenarioDemand && typeof scenarioDemand === 'object' && !Array.isArray(scenarioDemand) ? structuredClone(scenarioDemand as Record<string, unknown>) : {};
   if (!('vehicleMix' in base)) {
@@ -196,6 +276,20 @@ export function buildConfig(options: { demandScale: number; truckShare: number; 
     base.heterogeneity = clamp(options.heterogeneity, 0, 0.5);
   }
   base.demandScale = clamp(options.demandScale, 0, 500) / 100;
+  if (options.signalMode && options.signalMode !== 'fixed') {
+    const existing =
+      base.signalControl && typeof base.signalControl === 'object' && !Array.isArray(base.signalControl)
+        ? (base.signalControl as Record<string, unknown>)
+        : {};
+    base.signalControl = {
+      ...existing,
+      actuated: true,
+      mode: options.signalMode,
+      priorityBias: clamp(options.priorityBias ?? 1.25, 0.5, 2.0),
+      detectorLength: typeof existing.detectorLength === 'number' ? existing.detectorLength : 35,
+      turnMaxGreen: typeof existing.turnMaxGreen === 'number' ? existing.turnMaxGreen : 20,
+    };
+  }
   return JSON.stringify(base);
 }
 

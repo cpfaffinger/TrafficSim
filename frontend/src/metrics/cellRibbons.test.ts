@@ -28,4 +28,15 @@ describe('cell ribbons (#59)', () => {
     expect(r.positions.length).toBe(2 * 12);
     expect(r.positions[12]).toBeCloseTo(-150, 3);
   });
+
+  it('lifts cell quads over convex vertical crests so bridge decks do not poke through', () => {
+    const bridgePkg = structuredClone(fixture);
+    bridgePkg.links[0]!.lanes[0]!.geometry = [
+      [0, 0, 0],
+      [5, 0, 1.0],
+      [10, 0, 0],
+    ];
+    const r = buildCellRibbons(bridgePkg, [{ linkIndex: 0, laneIndex: 0, cellCount: 1, firstCell: 0, length: 10, speedLimit: 10 }], 1, 10);
+    expect(r.positions[2]).toBeGreaterThanOrEqual(1.05);
+  });
 });

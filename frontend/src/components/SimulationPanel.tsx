@@ -1,10 +1,14 @@
-import type { SimStats } from '../sim/networkProtocol';
+import type { SignalControlMode, SimStats } from '../sim/networkProtocol';
 
 export interface SimulationSettings {
   /** Demand level in percent of the scenario / road-class profiles (#115). */
   demandScale: number;
   truckShare: number;
   seed: number;
+  /** Traffic signal control strategy (`smart` adaptive sensors, `actuated`, or `fixed`). */
+  signalMode?: SignalControlMode;
+  /** Main-road priority bias in Smart mode (0.5–2.0). */
+  priorityBias?: number;
 }
 
 export interface SimulationPanelProps {
@@ -136,6 +140,30 @@ export function SimulationPanel(props: Pick<SimulationPanelProps, 'settings' | '
           Seed
           <input type="number" min={0} value={settings.seed} onChange={(e) => props.onSettings({ ...settings, seed: Number(e.target.value) })} />
         </label>
+        <label>
+          Signal control
+          <select
+            value={settings.signalMode ?? 'smart'}
+            onChange={(e) => props.onSettings({ ...settings, signalMode: e.target.value as SignalControlMode })}
+          >
+            <option value="smart">Smart adaptive (sensors)</option>
+            <option value="actuated">Vehicle-actuated</option>
+            <option value="fixed">Fixed-time plan</option>
+          </select>
+        </label>
+        {(settings.signalMode ?? 'smart') === 'smart' && (
+          <label>
+            Main road priority
+            <input
+              type="number"
+              min={0.5}
+              max={2.0}
+              step={0.05}
+              value={settings.priorityBias ?? 1.25}
+              onChange={(e) => props.onSettings({ ...settings, priorityBias: Number(e.target.value) })}
+            />
+          </label>
+        )}
       </div>
       <p className="muted sim-demand-source">
         {props.scenarioName ? `Demand: scenario “${props.scenarioName}”` : 'Demand from road-class profiles'}

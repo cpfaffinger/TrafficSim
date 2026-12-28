@@ -44,6 +44,19 @@ describe('signal plans (#68)', () => {
     expect(validatePlan(draft)).toEqual([]);
   });
 
+  it('excludes always-green clearance groups (:ga) from timed phases', () => {
+    const pkg = editorNetwork({ signalised: true });
+    const signal = pkg.signals.find((x) => x.node === 'n0')!;
+    signal.groups = [
+      { id: 'n0:g0', green: [[0, 56]], amber: 3 },
+      { id: 'n0:g1', green: [[61, 85]], amber: 3 },
+      { id: 'n0:ga', green: [[0, 90]], amber: 3 },
+    ];
+    const draft = draftFromPackage(new PackageIndex(pkg), 'n0');
+    expect(draft.phaseGreen).toEqual([56, 24]);
+    expect(validatePlan(draft)).toEqual([]);
+  });
+
   it('proposes a two-phase default for unsignalised junctions', () => {
     expect(draftFromPackage(plain, 'n0')).toEqual({ cycle: 90, offset: 0, phaseGreen: [40, 40], approachPhase: { l0: 0, l3: 1, l4: 0, l6: 1 } });
   });

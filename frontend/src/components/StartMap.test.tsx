@@ -93,4 +93,29 @@ describe('StartMap', () => {
     expect(document.querySelector('.start-map-outline polygon')).not.toBeNull();
     expect(document.querySelectorAll('.start-map-outline circle')).toHaveLength(3);
   });
+
+  it('draws a rectangle live while dragging and commits on release', () => {
+    const onPick = vi.fn();
+    render(<StartMap ring={[]} drawMode="rect" onPick={onPick} />);
+    const map = document.querySelector('.start-map')!;
+    fireEvent.pointerDown(map, { pointerId: 1, button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(map, { pointerId: 1, button: 0, clientX: 600, clientY: 450 });
+    expect(document.querySelector('.start-map-rect.preview rect')).not.toBeNull();
+    expect(document.querySelector('.start-map-badge')?.textContent).toContain('km²');
+    fireEvent.pointerUp(map, { pointerId: 1, button: 0, clientX: 600, clientY: 450 });
+    expect(onPick).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('.start-map-rect.preview')).toBeNull();
+  });
+
+  it('shows a live rubber-band rectangle after clicking the first corner and renders a committed bbox', () => {
+    const onPick = vi.fn();
+    const { rerender } = render(<StartMap ring={[[13.3, 47.6]]} drawMode="rect" onPick={onPick} />);
+    const map = document.querySelector('.start-map')!;
+    fireEvent.pointerMove(map, { pointerId: 1, clientX: 620, clientY: 420 });
+    expect(document.querySelector('.start-map-rect.preview rect')).not.toBeNull();
+
+    rerender(<StartMap bbox={[15.61, 48.4, 15.63, 48.42]} />);
+    expect(document.querySelector('.start-map-rect rect')).not.toBeNull();
+    expect(document.querySelector('.start-map-badge')?.textContent).toContain('km²');
+  });
 });

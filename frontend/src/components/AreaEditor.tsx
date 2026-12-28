@@ -11,12 +11,14 @@ export interface AreaEditorProps {
   onCancel: () => void;
   /** Switch to drawing a custom outline (#110). */
   onCustomShape?: () => void;
+  /** Redraw the rectangle interactively on the map. */
+  onRedrawRect?: () => void;
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Shows and resizes the proposed import area (#34). */
-export function AreaEditor({ label, bbox, busy, onChange, onImport, onCancel, onCustomShape }: AreaEditorProps) {
+export function AreaEditor({ label, bbox, busy, onChange, onImport, onCancel, onCustomShape, onRedrawRect }: AreaEditorProps) {
   const size = bboxSizeKm(bbox);
   // Keep the typed text while editing; commit on valid numbers only.
   const [draft, setDraft] = useState<{ w: string; h: string } | null>(null);
@@ -71,6 +73,11 @@ export function AreaEditor({ label, bbox, busy, onChange, onImport, onCancel, on
         <button type="button" className="primary" onClick={onImport} disabled={busy}>
           Import this area
         </button>
+        {onRedrawRect && (
+          <button type="button" onClick={onRedrawRect} disabled={busy}>
+            Redraw rectangle
+          </button>
+        )}
         {onCustomShape && (
           <button type="button" onClick={onCustomShape} disabled={busy}>
             Draw custom shape

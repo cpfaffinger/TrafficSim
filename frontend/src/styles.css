@@ -167,6 +167,63 @@ body,
   cursor: grabbing;
 }
 
+.start-map.drawing,
+.start-map.drawing:active {
+  cursor: crosshair;
+}
+
+.start-map-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.start-map-outline polygon,
+.start-map-outline .start-map-rect rect {
+  fill: rgba(62, 99, 221, 0.16);
+  stroke: #3e63dd;
+  stroke-width: 2;
+}
+
+.start-map-outline .start-map-rect.preview rect {
+  fill: rgba(62, 99, 221, 0.2);
+  stroke-dasharray: 6 4;
+}
+
+.start-map-outline polyline {
+  fill: none;
+  stroke: #3e63dd;
+  stroke-width: 2;
+}
+
+.start-map-outline line.rubber-band {
+  stroke: #3e63dd;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.start-map-outline circle {
+  fill: #ffffff;
+  stroke: #3e63dd;
+  stroke-width: 2;
+}
+
+.start-map-badge {
+  position: absolute;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 34, 0.88);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
 .start-map img {
   position: absolute;
   width: 256px;
@@ -704,9 +761,10 @@ dl.stats dd {
   width: 100%;
 }
 
-/* Focus / follow buttons of a vehicle (#130). */
+/* Focus / follow / driver view buttons of a vehicle (#130). */
 .inspector-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 8px;
 }
@@ -714,36 +772,6 @@ dl.stats dd {
 .inspector-actions button[aria-pressed='true'] {
   background: var(--accent);
   color: #fff;
-}
-
-/* Drawing an import outline on the start map (#142). */
-.start-map.drawing {
-  cursor: crosshair;
-}
-
-.start-map-outline {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.start-map-outline polygon,
-.start-map-outline polyline {
-  fill: color-mix(in srgb, var(--accent) 18%, transparent);
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-
-.start-map-outline polyline {
-  fill: none;
-}
-
-.start-map-outline circle {
-  fill: var(--panel);
-  stroke: var(--accent);
-  stroke-width: 2;
 }
 
 /* Camera buttons on the 3D view (#144). */
@@ -1093,4 +1121,402 @@ summary { cursor: pointer; }
 
 @media (max-width: 760px) and (orientation: portrait), (max-width: 599px) {
   .viewer .demand-editor { width: 100%; }
+}
+
+/* Smart City junction sensors, switch countdowns and simulation event log */
+.smart-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.smart-exports h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.smart-export-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.smart-export-buttons button {
+  font-size: 12px;
+  padding: 5px 9px;
+}
+
+.smart-section summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.smart-cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.smart-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.smart-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.smart-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #fff;
+}
+
+.smart-badge.stage-green { background: var(--ok); }
+.smart-badge.stage-amber { background: var(--warn); color: #1a1d23; }
+.smart-badge.stage-red { background: var(--bad); }
+
+.smart-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.smart-card-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.sensor-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sensor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sensor-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.sensor-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.sensor-dot.occupied {
+  background: #0ea5e9;
+  box-shadow: 0 0 6px #0ea5e9;
+}
+
+.sensor-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.turn-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.sensor-pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.sensor-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  overflow: hidden;
+}
+
+.sensor-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 180ms ease;
+}
+
+.sensor-fill.fill-low { background: var(--ok); }
+.sensor-fill.fill-mid { background: var(--warn); }
+.sensor-fill.fill-high { background: var(--bad); }
+
+.sensor-sub {
+  font-size: 11px;
+}
+
+.log-filters {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.log-filters button {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.log-filters button.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+.sim-log-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+.log-item {
+  display: flex;
+  gap: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.log-item.log-spillbackAlert,
+.log-item.log-stuckRemoved,
+.log-item.log-stranded {
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+}
+
+.log-time {
+  color: var(--muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-text {
+  overflow-wrap: anywhere;
+}
+
+/* First-person driver view cockpit HUD & Artificial Horizon */
+.driver-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px 18px;
+}
+
+.driver-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.driver-hud-title {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 70%;
+}
+
+.driver-hud-exit {
+  pointer-events: auto;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.driver-hud-exit:hover {
+  background: rgba(30, 41, 59, 0.96);
+  border-color: #f59e0b;
+}
+
+.driver-hud-cluster {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.artificial-horizon {
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.driver-gauges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 170px;
+}
+
+.driver-speed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.driver-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.driver-speed strong {
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.driver-speed span {
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.driver-limit {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f172a;
+  border: 4px solid #dc2626;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.driver-telemetry-row {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.driver-telemetry-row strong {
+  color: #f8fafc;
+}
+
+.driver-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.driver-pill {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.driver-pill.pill-brake { background: #dc2626; color: #fff; }
+.driver-pill.pill-yield { background: #f59e0b; color: #0f172a; }
+.driver-pill.pill-lane { background: #0284c7; color: #fff; }
+.driver-pill.pill-bus { background: #7c3aed; color: #fff; }
+.driver-pill.pill-ok { background: #16a34a; color: #fff; }
+
+.driver-hint {
+  margin: 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+@media (max-width: 600px) {
+  .driver-hud-cluster {
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .artificial-horizon {
+    width: 88px;
+    height: 88px;
+  }
+
+  .driver-gauges {
+    min-width: 140px;
+  }
+
+  .driver-speed strong {
+    font-size: 26px;
+  }
 }

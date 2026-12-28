@@ -5,6 +5,7 @@ import { InspectorPanel } from '../components/InspectorPanel';
 import { NetworkSummaryPanel } from '../components/NetworkSummaryPanel';
 import { WorkspaceTabs, type Tool } from '../components/WorkspaceTabs';
 import { Playback, SimulationPanel, type SimulationSettings } from '../components/SimulationPanel';
+import { SmartSignalsPanel } from '../components/SmartSignalsPanel';
 import { DataBasisPanel, type ActivityAnalysis } from '../components/DataBasisPanel';
 import { DemandEditorHost } from '../demand/DemandEditorHost';
 import { ViewToolbar } from '../components/ViewToolbar';
@@ -14,6 +15,8 @@ import { parseNetworkPackage } from '../network/parse';
 import { SceneCameraPad } from '../components/SceneCameraPad';
 import { SceneCompass } from '../components/SceneCompass';
 import { SceneCredit } from '../components/SceneCredit';
+import { DriverHud } from '../components/DriverHud';
+import type { DriverTelemetry } from '../lib/driverView';
 import { DrawRoadPanel } from '../editor/components/DrawRoadPanel';
 import { EditorPanel } from '../editor/components/EditorPanel';
 import { EditorToolbar } from '../editor/components/EditorToolbar';
@@ -34,7 +37,16 @@ import { RunsPanel, type SimResults } from '../runs/RunsPanel';
 import { useNetworkEditor } from './useNetworkEditor';
 import { confirmDiscard } from '../editor/discard';
 import { isRing, type LonLat, type Ring } from '../lib/polygonArea';
-import { debugFileName, debugReport, debugSelection, downloadText } from '../lib/debugReport';
+import {
+  debugFileName,
+  debugReport,
+  debugSelection,
+  downloadText,
+  simLogFileName,
+  simLogReport,
+  worldDebugFileName,
+  worldDebugReport,
+} from '../lib/debugReport';
 import { BUILD_ID } from '../lib/version';
 import '../editor/editor.css';
 
@@ -70,6 +82,8 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   /** Clicked vehicle (#125): its state, route and trip in the inspector. */
   const [vehicleId, setVehicleId] = useState<number | null>(null);
   const [following, setFollowing] = useState(false);
+  const [driverView, setDriverView] = useState(false);
+  const [driverTelemetry, setDriverTelemetry] = useState<DriverTelemetry | null>(null);
   const [basemap, setBasemap] = useState<{ status: BasemapStatus; attribution: string | null }>({ status: 'idle', attribution: null });
   const [geocoderAttribution, setGeocoderAttribution] = useState<string | null>(null);
   const [showTunnels, setShowTunnels] = useState(true);
@@ -77,7 +91,14 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const [showBasemap, setShowBasemap] = useState(!demo);
   const [demoError, setDemoError] = useState<string | null>(null);
   const [showTerrain, setShowTerrain] = useState(true);
-  const [simSettings, setSimSettings] = useState<SimulationSettings>({ demandScale: 100, truckShare: 0.08, seed: 1 });
+  const [showSmartSignals, setShowSmartSignals] = useState(true);
+  const [simSettings, setSimSettings] = useState<SimulationSettings>({
+    demandScale: 100,
+    truckShare: 0.08,
+    seed: 1,
+    signalMode: 'smart',
+    priorityBias: 1.25,
+  });
   const [analysis, setAnalysis] = useState<ActivityAnalysis | null>(null);
   const [demandOpen, setDemandOpen] = useState(false);
   useEffect(() => {
@@ -88,6 +109,8 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const [previewing, setPreviewing] = useState(false);
   const previewingRef = useRef(false);
   const [startRing, setStartRing] = useState<Ring | null>(null);
+  const [startBbox, setStartBbox] = useState<BBox | null>(null);
+  const [drawMode, setDrawMode] = useState<'rect' | 'polygon' | null>(null);
   const [drawHandler, setDrawHandler] = useState<((point: LonLat) => void) | null>(null);
   const hasPackage = useRef(false);
   useEffect(() => {
@@ -122,6 +145,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   useEffect(() => sceneRef.current?.setTunnelsVisible(showTunnels), [showTunnels]);
   useEffect(() => sceneRef.current?.setBasemapVisible(showBasemap), [showBasemap]);
   useEffect(() => sceneRef.current?.setTerrainVisible(showTerrain), [showTerrain, pkg]);
+  useEffect(() => sceneRef.current?.setSmartSignalsVisible(showSmartSignals), [showSmartSignals]);
 
   const index = useMemo(() => (pkg ? new PackageIndex(pkg) : null), [pkg]);
   const model = useMemo(() => (index && target ? inspect(index, target) : null), [index, target]);
@@ -183,7 +207,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
 
   // Vehicle inspector (#125): the worker reports the watched vehicle with every stats frame. A new
   // run (restart, other package or settings) has other vehicles: the selection ends.
-  const run = `${sim.generation}:${pkg?.baselineId ?? ''}:${simSettings.seed}:${simSettings.demandScale}:${simSettings.truckShare}`;
+  const run = `${sim.generation}:${pkg?.baselineId ?? ''}:${simSettings.seed}:${simSettings.demandScale}:${simSettings.truckShare}:${simSettings.signalMode ?? 'smart'}:${simSettings.priorityBias ?? 1.25}`;
   const [selectedRun, setSelectedRun] = useState(run);
   if (selectedRun !== run) {
     setSelectedRun(run);
@@ -194,25 +218,66 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
     sceneRef.current?.selectVehicle(vehicleId);
     if (vehicleId === null) sceneRef.current?.showRoute(null);
   }, [vehicleId, watchVehicle]);
-  // Following a vehicle (#130) ends with another selection or when it leaves the network.
+  // Following a vehicle (#130) or driver view ends with another selection or when it leaves the network.
   const [followedId, setFollowedId] = useState(vehicleId);
   if (followedId !== vehicleId) {
     setFollowedId(vehicleId);
     setFollowing(false);
+    setDriverView(false);
+    setDriverTelemetry(null);
   }
   const left = sim.vehicle?.left ?? false;
   useEffect(() => {
-    sceneRef.current?.followVehicle(following && vehicleId !== null && !left ? vehicleId : null);
-  }, [following, vehicleId, left]);
+    sceneRef.current?.followVehicle(following && !driverView && vehicleId !== null && !left ? vehicleId : null);
+  }, [following, driverView, vehicleId, left]);
+  useEffect(() => {
+    const active = driverView && vehicleId !== null && !left;
+    sceneRef.current?.setDriverView(active ? vehicleId : null, (telemetry) => {
+      setDriverTelemetry(telemetry);
+      if (telemetry === null && active) setDriverView(false);
+    });
+  }, [driverView, vehicleId, left]);
+  useEffect(() => {
+    if (!driverView) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDriverView(false);
+        setDriverTelemetry(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [driverView]);
   const vehicleActions = useMemo(
     () =>
       vehicleId === null || left
         ? undefined
         : [
-            { label: 'Focus', onClick: () => void sceneRef.current?.focusVehicle(vehicleId) },
-            { label: following ? 'Stop following' : 'Follow', onClick: () => setFollowing((f) => !f), pressed: following },
+            {
+              label: 'Focus',
+              onClick: () => {
+                setDriverView(false);
+                void sceneRef.current?.focusVehicle(vehicleId);
+              },
+            },
+            {
+              label: following ? 'Stop following' : 'Follow',
+              onClick: () => {
+                setDriverView(false);
+                setFollowing((f) => !f);
+              },
+              pressed: following,
+            },
+            {
+              label: driverView ? 'Exit driver view' : 'Driver view',
+              onClick: () => {
+                setFollowing(false);
+                setDriverView((d) => !d);
+              },
+              pressed: driverView,
+            },
           ],
-    [vehicleId, following, left],
+    [vehicleId, following, driverView, left],
   );
   const watched = sim.vehicle;
   const routeKey = watched
@@ -244,6 +309,32 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
       window.alert(`No debug data: ${error instanceof Error ? error.message : String(error)}`);
     }
   }, [selection, requestDebug, pkg, simSettings, simTime, index, openScenario]);
+  const downloadWorldDebug = useCallback(async () => {
+    try {
+      const json = await requestDebug('world', '', -1);
+      const context = {
+        build: BUILD_ID,
+        baselineId: pkg?.baselineId ?? null,
+        scenario: openScenario ? { id: openScenario.id, name: openScenario.name } : null,
+        settings: simSettings,
+      };
+      const name = openScenario?.name || networkName || (demo ? 'demo-town' : 'world');
+      downloadText(worldDebugFileName(name, simSettings.seed, simTime), JSON.stringify(worldDebugReport(json, pkg, context), null, 2));
+    } catch (error) {
+      window.alert(`World debug export failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }, [requestDebug, pkg, simSettings, simTime, openScenario, networkName, demo]);
+  const downloadSimLog = useCallback(() => {
+    const context = {
+      build: BUILD_ID,
+      baselineId: pkg?.baselineId ?? null,
+      scenario: openScenario ? { id: openScenario.id, name: openScenario.name } : null,
+      settings: simSettings,
+    };
+    const name = openScenario?.name || networkName || (demo ? 'demo-town' : 'world');
+    const repro = { seed: simSettings.seed, time: simTime, stateChecksum: sim.checksum };
+    downloadText(simLogFileName(name, simSettings.seed, simTime), JSON.stringify(simLogReport(sim.simLog, repro, context), null, 2));
+  }, [pkg, openScenario, simSettings, networkName, demo, simTime, sim.checksum, sim.simLog]);
   const shownModel = useMemo(
     () => (vehicleId !== null && watched ? inspectVehicle(watched.info, linkName, watched.left) : model),
     [vehicleId, watched, linkName, model],
@@ -312,20 +403,33 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const onSharedPackage = useCallback((p: NetworkPackage) => showPackage(p, false), [showPackage]);
 
   const onArea = useCallback((area: BBox | Ring | null, closed?: boolean) => {
-    // Nothing shown in the scene yet: the outline is drawn on the start map (#142).
-    // (An empty outline is a ring just started: a box always has four numbers.)
-    if (area && (area.length === 0 || isRing(area)) && !hasPackage.current && !previewingRef.current) {
-      setStartRing(area as Ring);
+    // Before any network is loaded, keep ALL import previews (both drawn rectangles/polygons and
+    // searched bboxes) on the crisp 2D OpenStreetMap StartMap instead of switching to a 3D preview.
+    if (!hasPackage.current) {
+      if (!area) {
+        setStartRing(null);
+        setStartBbox(null);
+      } else if (area.length === 0 || isRing(area)) {
+        setStartBbox(null);
+        setStartRing(area as Ring);
+      } else {
+        setStartRing(null);
+        setStartBbox(area as BBox);
+      }
+      previewingRef.current = false;
+      setPreviewing(false);
       return;
     }
     setStartRing(null);
+    setStartBbox(null);
     // An outline started (or cleared) over a shown area keeps that area on screen.
     previewingRef.current = !!area && (area.length > 0 || previewingRef.current);
     setPreviewing(previewingRef.current);
     sceneRef.current?.showAreaPreview(area, closed ?? true);
   }, []);
-  const onDraw = useCallback((handler: ((point: LonLat) => void) | null) => {
+  const onDraw = useCallback((handler: ((point: LonLat) => void) | null, mode?: 'rect' | 'polygon') => {
     setDrawHandler(() => handler);
+    setDrawMode(handler ? (mode ?? 'polygon') : null);
   }, []);
   useEffect(() => {
     if (tool !== 'map' || demandOpen) return;
@@ -399,14 +503,25 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
         </div>
         <div {...pane('run')}>
           {pkg && (
-            <SimulationPanel
-              settings={simSettings}
-              stats={sim.stats}
-              timeOfDay={sim.timeOfDay}
-              scenarioName={demandScenario?.name ?? null}
-              vehicles={sim.vehicles}
-              onSettings={setSimSettings}
-            />
+            <>
+              <SimulationPanel
+                settings={simSettings}
+                stats={sim.stats}
+                timeOfDay={sim.timeOfDay}
+                scenarioName={demandScenario?.name ?? null}
+                vehicles={sim.vehicles}
+                onSettings={setSimSettings}
+              />
+              <SmartSignalsPanel
+                signals={sim.smartSignals}
+                log={sim.simLog}
+                checksum={sim.checksum}
+                ready={sim.ready}
+                linkName={linkName}
+                onExportWorld={() => void downloadWorldDebug()}
+                onExportLog={downloadSimLog}
+              />
+            </>
           )}
           {editing && (
             <ScenarioPanel api={scenarios} session={{ ...editor.session, dirty }} onEditDemand={() => setDemandOpen(true)} />
@@ -442,6 +557,8 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
             onShowTunnels={setShowTunnels}
             showTerrain={showTerrain}
             onShowTerrain={pkg?.terrain ? setShowTerrain : undefined}
+            showSmartSignals={showSmartSignals}
+            onShowSmartSignals={pkg ? setShowSmartSignals : undefined}
             onReset={() => sceneRef.current?.resetView()}
           />
         </div>
@@ -483,14 +600,28 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
       </aside>
       <div className="scene-wrap">
         <div className="scene" ref={sceneHost} />
-        {!pkg && !previewing && !readOnly && !demo && <StartMap ring={startRing} onPick={startRing ? drawHandler : null} />}
-        {(pkg || previewing) && (
+        {!pkg && !previewing && !readOnly && !demo && (
+          <StartMap ring={startRing} bbox={startBbox} drawMode={drawMode} onPick={drawHandler} />
+        )}
+        {(pkg || previewing) && !driverView && (
           <>
             <SceneCameraPad scene={() => sceneRef.current} />
             <SceneCompass scene={() => sceneRef.current} />
           </>
         )}
-        {pkg && <div className="scene-title">{demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network'}</div>}
+        {pkg && !driverView && <div className="scene-title">{demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network'}</div>}
+        {driverView && driverTelemetry && (
+          <DriverHud
+            telemetry={driverTelemetry}
+            speedLimitKmh={watched ? watched.info.speedLimit * 3.6 : null}
+            roadName={watched ? linkName(watched.info.link) : null}
+            vehicleLabel={watched?.info.vehicleType ?? null}
+            onExit={() => {
+              setDriverView(false);
+              setDriverTelemetry(null);
+            }}
+          />
+        )}
         {onSources && (pkg || previewing || demo || readOnly) && <SceneCredit onSources={onSources} />}
       </div>
       {pkg && demandOpen && demandScenario && (

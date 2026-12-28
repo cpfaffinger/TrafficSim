@@ -33,4 +33,31 @@ describe('SimulationLayer (#125)', () => {
     expect(layer.positionOf(3)).toEqual([12, -4]);
     expect(layer.positionOf(4)).toBeNull();
   });
+
+  it('returns full pose and hides the ego vehicle without shifting other instances', () => {
+    const layer = new SimulationLayer();
+    layer.updateVehicles(snapshot([
+      [10, 20, 3, 1.5, 12.5, 11.5, 3, 1, 7],
+      [40, 0, 0, 0, 8, 4.5, 0, 0, 8],
+    ]));
+    expect(layer.poseOf(7)).toEqual({
+      id: 7,
+      x: 10,
+      y: 20,
+      z: 3,
+      heading: 1.5,
+      speed: 12.5,
+      length: 11.5,
+      vehicleClass: 'bus',
+      flags: 1,
+    });
+    expect(layer.poseOf(99)).toBeNull();
+
+    layer.hiddenId = 7;
+    expect(layer.vehicleAt(rayDown(10, 20))).toBeNull();
+    expect(layer.vehicleAt(rayDown(40, 0))).toBe(8);
+
+    layer.hiddenId = null;
+    expect(layer.vehicleAt(rayDown(10, 20))).toBe(7);
+  });
 });

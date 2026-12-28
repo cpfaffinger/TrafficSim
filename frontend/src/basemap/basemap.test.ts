@@ -110,6 +110,32 @@ describe('basemap meshes', () => {
     expect(meshes.building.triangleCount).toBe(2 + 4 * 2);
     expect(meshes.park.triangleCount).toBe(0);
   });
+
+  it('cleans duplicate vertices and enforces consistent upward triangle winding', () => {
+    // Reversed (CW) ring with duplicate consecutive vertices should still emit clean upward triangles.
+    const messy: [number, number][] = [
+      [0, 0],
+      [0, 10],
+      [0, 10],
+      [10, 10],
+      [10, 0],
+      [0, 0],
+    ];
+    const meshes = buildBasemapMeshes([{ kind: 'park', rings: [messy] }]);
+    expect(meshes.park.triangleCount).toBe(2);
+    // In Three.js scene coords (x, z, -y), every triangle normal must point upward (+y).
+    for (let i = 0; i < meshes.park.indices.length; i += 3) {
+      const a = meshes.park.indices[i]! * 3;
+      const b = meshes.park.indices[i + 1]! * 3;
+      const c = meshes.park.indices[i + 2]! * 3;
+      const abx = meshes.park.positions[b]! - meshes.park.positions[a]!;
+      const abz = meshes.park.positions[b + 2]! - meshes.park.positions[a + 2]!;
+      const acx = meshes.park.positions[c]! - meshes.park.positions[a]!;
+      const acz = meshes.park.positions[c + 2]! - meshes.park.positions[a + 2]!;
+      const ny = abz * acx - abx * acz;
+      expect(ny).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('loadBasemap', () => {

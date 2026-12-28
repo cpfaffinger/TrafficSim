@@ -6,6 +6,9 @@ export interface ViewToolbarProps {
   /** Terrain toggle (#87); omitted when the network has no terrain. */
   showTerrain?: boolean;
   onShowTerrain?: (v: boolean) => void;
+  /** Smart City signal sensors & switch countdown overlay toggle. */
+  showSmartSignals?: boolean;
+  onShowSmartSignals?: (v: boolean) => void;
   basemapStatus: BasemapStatus;
   canReset: boolean;
   onShowBasemap: (v: boolean) => void;
@@ -37,6 +40,11 @@ export function ViewToolbar(p: ViewToolbarProps) {
         {p.onShowTerrain && (
           <label>
             <input type="checkbox" checked={p.showTerrain ?? true} onChange={(e) => p.onShowTerrain?.(e.target.checked)} /> Terrain
+          </label>
+        )}
+        {p.onShowSmartSignals && (
+          <label>
+            <input type="checkbox" checked={p.showSmartSignals ?? true} onChange={(e) => p.onShowSmartSignals?.(e.target.checked)} /> Smart sensors
           </label>
         )}
         <button type="button" onClick={p.onReset} disabled={!p.canReset}>

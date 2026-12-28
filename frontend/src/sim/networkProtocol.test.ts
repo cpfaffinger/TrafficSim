@@ -41,6 +41,11 @@ describe('config and entries', () => {
     const withScenario = JSON.parse(buildConfig({ demandScale: 130, truckShare: 0.2, heterogeneity: 0.1 }, scenario));
     expect(withScenario).toEqual({ startTimeOfDay: 23400, od: [], vehicleMix: { car: 1 }, demandScale: 1.3 });
     expect(JSON.parse(buildConfig({ demandScale: 100, truckShare: 0, heterogeneity: 0 }, [1, 2])).vehicleMix).toBeDefined();
+
+    const smart = JSON.parse(buildConfig({ demandScale: 100, truckShare: 0.1, heterogeneity: 0.1, signalMode: 'smart', priorityBias: 1.4 }));
+    expect(smart.signalControl).toMatchObject({ actuated: true, mode: 'smart', priorityBias: 1.4 });
+    const fixed = JSON.parse(buildConfig({ demandScale: 100, truckShare: 0.1, heterogeneity: 0.1, signalMode: 'fixed' }));
+    expect(fixed.signalControl).toBeUndefined();
   });
 
   it('finds boundary entry nodes', () => {

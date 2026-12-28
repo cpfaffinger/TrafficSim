@@ -28,6 +28,10 @@ export function ExportsMenu({ scenarioId, listRuns }: ExportsMenuProps) {
           <a href={exportUrls.networkGeoJson(scenarioId)} download>
             Network (GeoJSON)
           </a>
+          {' · '}
+          <a href={exportUrls.worldJson(scenarioId)} download>
+            Full World (JSON)
+          </a>
         </li>
         {runs.map((r) => (
           <li key={r.id}>

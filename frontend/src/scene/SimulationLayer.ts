@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { VehiclePose } from '../lib/driverView';
 import { toScene } from '../network/geo';
 import type { NetworkPackage } from '../network/types';
 import { busColor, NETWORK_SNAPSHOT_STRIDE, VEHICLE_CLASSES, VEHICLE_DIMENSIONS, vehicleColor } from '../sim/networkProtocol';
@@ -20,6 +21,8 @@ export class SimulationLayer {
   vehicleScale = 1;
   /** Vehicle drawn highlighted (#125). */
   selected: number | null = null;
+  /** Vehicle hidden from rendering (e.g. ego vehicle in first-person driver view). */
+  private _hiddenId: number | null = null;
   private last: Float32Array | null = null;
   private readonly matrix = new THREE.Matrix4();
   private readonly position = new THREE.Vector3();
@@ -49,6 +52,16 @@ export class SimulationLayer {
     this.group.add(this.signals);
   }
 
+  get hiddenId(): number | null {
+    return this._hiddenId;
+  }
+
+  set hiddenId(id: number | null) {
+    if (this._hiddenId === id) return;
+    this._hiddenId = id;
+    if (this.last) this.updateVehicles(this.last);
+  }
+
   updateVehicles(snapshot: Float32Array): void {
     const count = snapshot.length / NETWORK_SNAPSHOT_STRIDE;
     this.last = snapshot;
@@ -60,19 +73,24 @@ export class SimulationLayer {
 
     for (let i = 0; i < count; i++) {
       const o = i * NETWORK_SNAPSHOT_STRIDE;
+      const id = Math.round(snapshot[o + 8]!);
       const cls = VEHICLE_CLASSES[Math.round(snapshot[o + 6]!)] ?? 'car';
       const dims = VEHICLE_DIMENSIONS[cls];
       const [x, y, z] = toScene([snapshot[o]!, snapshot[o + 1]!, snapshot[o + 2]! + 0.05]);
       this.position.set(x, y, z);
       // Heading is counter-clockwise from east in ENU; scene rotation about +y has the same sense.
       this.quaternion.setFromAxisAngle(this.up, snapshot[o + 3]!);
-      const s = this.vehicleScale;
-      this.scale.set(Math.max(0.5, snapshot[o + 5]!) * Math.min(2, s), dims.height * s, dims.width * s);
+      if (id === this._hiddenId) {
+        this.scale.set(0, 0, 0);
+      } else {
+        const s = this.vehicleScale;
+        this.scale.set(Math.max(0.5, snapshot[o + 5]!) * Math.min(2, s), dims.height * s, dims.width * s);
+      }
       this.matrix.compose(this.position, this.quaternion, this.scale);
       this.vehicles.setMatrixAt(i, this.matrix);
       const flags = Math.round(snapshot[o + 7]!);
       const rgb: [number, number, number] =
-        Math.round(snapshot[o + 8]!) === this.selected ? SELECTED : cls === 'bus' ? busColor(flags) : vehicleColor({ speed: snapshot[o + 4]!, flags });
+        id === this.selected ? SELECTED : cls === 'bus' ? busColor(flags) : vehicleColor({ speed: snapshot[o + 4]!, flags });
       this.vehicles.setColorAt(i, this.color.setRGB(...rgb));
     }
     this.vehicles.count = count;
@@ -86,6 +104,28 @@ export class SimulationLayer {
     if (!s) return null;
     for (let o = 0; o + NETWORK_SNAPSHOT_STRIDE <= s.length; o += NETWORK_SNAPSHOT_STRIDE) {
       if (Math.round(s[o + 8]!) === id) return [s[o]!, s[o + 1]!];
+    }
+    return null;
+  }
+
+  /** Full pose of a vehicle in the latest snapshot (package ENU metres), or null. */
+  poseOf(id: number): VehiclePose | null {
+    const s = this.last;
+    if (!s) return null;
+    for (let o = 0; o + NETWORK_SNAPSHOT_STRIDE <= s.length; o += NETWORK_SNAPSHOT_STRIDE) {
+      if (Math.round(s[o + 8]!) === id) {
+        return {
+          id,
+          x: s[o]!,
+          y: s[o + 1]!,
+          z: s[o + 2]!,
+          heading: s[o + 3]!,
+          speed: s[o + 4]!,
+          length: s[o + 5]!,
+          vehicleClass: VEHICLE_CLASSES[Math.round(s[o + 6]!)] ?? 'car',
+          flags: Math.round(s[o + 7]!),
+        };
+      }
     }
     return null;
   }

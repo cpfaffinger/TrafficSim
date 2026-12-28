@@ -24,9 +24,26 @@ export function buildBasemapMeshes(polygons: readonly BasemapPolygon[]): Basemap
   return out;
 }
 
-/** Triangle indices into the concatenated rings (outer first, then holes). */
+/** Drops consecutive duplicate vertices (and repeated closing vertex) that produce degenerate Earcut slivers. */
+function cleanRing(ring: readonly [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const pt of ring) {
+    const prev = out.at(-1);
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 1e-5) out.push([pt[0], pt[1]]);
+  }
+  while (out.length > 1 && Math.hypot(out[0]![0] - out.at(-1)![0], out[0]![1] - out.at(-1)![1]) <= 1e-5) {
+    out.pop();
+  }
+  return out;
+}
+
+/** Twice the signed 2D area of triangle (a, b, c); positive = CCW (+Y upward normal in Three.js). */
+function signedArea2(a: readonly [number, number], b: readonly [number, number], c: readonly [number, number]): number {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
 /**
- * Triangles of a polygon with holes (indices into the rings' vertices in order). Generalised tiles at
+ * Triangles of a polygon with holes (indices into the cleaned rings' vertices in order). Generalised tiles at
  * low zoom contain holes that touch their outer ring; earcut then bridges them with long horizontal
  * slivers (stripes across the map, #130). When the triangles do not cover the polygon's area, the
  * outer ring alone is used: a hole drawn filled is far less visible than a stripe.
@@ -44,11 +61,24 @@ export function triangulate(rings: readonly (readonly [number, number])[][]): nu
 }
 
 function flat(mesh: MeshData, rings: [number, number][][], z: number): void {
-  const tris = triangulate(rings);
+  const cleaned = rings.map(cleanRing).filter((r) => r.length >= 3);
+  if (cleaned.length === 0) return;
+  const tris = triangulate(cleaned);
   if (tris.length === 0) return;
+  const flatPts = cleaned.flat();
   const base = mesh.vertexCount;
-  for (const ring of rings) for (const [x, y] of ring) mesh.vertex([x, y, z]);
-  for (const [a, b, c] of tris) mesh.triangle(base + a!, base + b!, base + c!);
+  for (const [x, y] of flatPts) mesh.vertex([x, y, z]);
+  for (const [a, b, c] of tris) {
+    const pa = flatPts[a!];
+    const pb = flatPts[b!];
+    const pc = flatPts[c!];
+    if (!pa || !pb || !pc) continue;
+    const area2 = signedArea2(pa, pb, pc);
+    if (Math.abs(area2) < 1e-6) continue;
+    // Enforce consistent CCW (+Y) winding so vertices never cancel/invert normals across adjacent triangles.
+    if (area2 > 0) mesh.triangle(base + a!, base + b!, base + c!);
+    else mesh.triangle(base + a!, base + c!, base + b!);
+  }
 }
 
 function extrude(mesh: MeshData, p: BasemapPolygon): void {

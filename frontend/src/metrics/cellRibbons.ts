@@ -36,11 +36,22 @@ export function buildCellRibbons(pkg: NetworkPackage, lanes: readonly LaneRow[],
       const s1 = Math.min(total, Math.min(row.length, (i + 1) * cellLength) * scale);
       const at = (line: typeof left, cum: number[], s: number) => stationAt(line, (s / total) * cum[cum.length - 1]!, cum).point;
       const corners = [at(left, cumLeft, s0), at(right, cumRight, s0), at(right, cumRight, s1), at(left, cumLeft, s1)];
+      // Lift over convex vertical crests (e.g. bridge abutments) so the straight quad never dips below the deck.
+      let crestLift = 0;
+      const z0 = (corners[0]![2] + corners[1]![2]) / 2;
+      const z1 = (corners[2]![2] + corners[3]![2]) / 2;
+      const span = Math.max(s1 - s0, 1e-6);
+      for (let k = 0; k < cumCentre.length; k++) {
+        const s = cumCentre[k]!;
+        if (s <= s0 || s >= s1) continue;
+        const interpZ = z0 + ((z1 - z0) * (s - s0)) / span;
+        crestLift = Math.max(crestLift, lane.geometry[k]![2] - interpZ);
+      }
       corners.forEach((p, v) => {
         const o = (cell * 4 + v) * 3;
         positions[o] = p[0];
         positions[o + 1] = p[1];
-        positions[o + 2] = p[2] + lift;
+        positions[o + 2] = p[2] + lift + crestLift;
       });
       const base = cell * 4;
       indices.set([base, base + 1, base + 2, base, base + 2, base + 3], cell * 6);

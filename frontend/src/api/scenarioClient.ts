@@ -264,6 +264,7 @@ export class ScenarioClient {
 /** Download URLs of the export endpoints (#75). */
 export const exportUrls = {
   networkGeoJson: (scenarioId: string) => `/api/v1/scenarios/${enc(scenarioId)}/export/network.geojson`,
+  worldJson: (scenarioId: string) => `/api/v1/scenarios/${enc(scenarioId)}/export/world.json`,
   runLinksCsv: (runId: string) => `/api/v1/runs/${enc(runId)}/export/links.csv`,
   runLinksGeoJson: (runId: string) => `/api/v1/runs/${enc(runId)}/export/links.geojson`,
   runSummaryCsv: (runId: string) => `/api/v1/runs/${enc(runId)}/export/summary.csv`,

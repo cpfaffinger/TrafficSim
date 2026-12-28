@@ -31,6 +31,7 @@ export class RtsCameraController {
   state: RtsCameraState = { target: [0, 0], distance: 600, yaw: 0, pitch: 0.95 };
   limits: RtsCameraLimits = { ...DEFAULT_LIMITS };
 
+  private _enabled = true;
   private readonly keys = new Set<string>();
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private mode: 'pan' | 'rotate' | 'pinch' | null = null;
@@ -60,6 +61,23 @@ export class RtsCameraController {
     this.apply();
   }
 
+  get enabled(): boolean {
+    return this._enabled;
+  }
+
+  set enabled(value: boolean) {
+    this._enabled = value;
+    if (!value) {
+      this.keys.clear();
+      this.pointers.clear();
+      this.mode = null;
+      this.grab = null;
+      this.down = null;
+      this.pinch = null;
+      this.anim = null;
+    }
+  }
+
   setState(state: RtsCameraState): void {
     this.anim = null;
     this.state = state;
@@ -84,6 +102,7 @@ export class RtsCameraController {
 
   /** Advances keyboard movement; returns true if the camera moved. */
   update(dt: number): boolean {
+    if (!this._enabled) return false;
     if (this.anim) {
       const a = this.anim;
       a.t = Math.min(1, a.t + dt / ORBIT_SECONDS);
@@ -143,6 +162,7 @@ export class RtsCameraController {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (!this._enabled) return;
     this.anim = null; // direct control ends a button transition
     this.element.focus({ preventScroll: true });
     this.element.setPointerCapture?.(e.pointerId);
@@ -164,6 +184,7 @@ export class RtsCameraController {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
+    if (!this._enabled) return;
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.mode === 'pinch') {
@@ -201,6 +222,7 @@ export class RtsCameraController {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (!this._enabled) return;
     this.pointers.delete(e.pointerId);
     if (this.down && this.mode === 'pan' && e.button === 0 && isClick(this.down, { x: e.clientX, y: e.clientY })) {
       this.onClick(e.clientX, e.clientY);
@@ -221,6 +243,7 @@ export class RtsCameraController {
   };
 
   private onWheel = (e: WheelEvent): void => {
+    if (!this._enabled) return;
     this.anim = null; // direct control ends a button transition
     e.preventDefault();
     const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
@@ -231,6 +254,7 @@ export class RtsCameraController {
   private onContextMenu = (e: Event): void => e.preventDefault();
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this._enabled) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (/^(Key[WASDQERF]|Arrow\w+|Minus|Equal|NumpadAdd|NumpadSubtract)$/.test(e.code)) {
       this.keys.add(e.code);
@@ -239,6 +263,7 @@ export class RtsCameraController {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (!this._enabled) return;
     this.keys.delete(e.code);
   };
 

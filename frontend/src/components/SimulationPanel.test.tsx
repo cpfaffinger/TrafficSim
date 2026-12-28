@@ -36,10 +36,11 @@ describe('SimulationPanel', () => {
     render(<><Playback {...props} /><SimulationPanel {...props} /></>);
     fireEvent.click(screen.getByText('Play'));
     fireEvent.click(screen.getByText('Restart'));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Speed'), { target: { value: '5' } });
     fireEvent.change(screen.getByLabelText('Demand level (%)'), { target: { value: '150' } });
     fireEvent.change(screen.getByLabelText('Truck share (%)'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('Seed'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Signal control'), { target: { value: 'fixed' } });
 
     expect(props.onPlay).toHaveBeenCalled();
     expect(props.onReset).toHaveBeenCalled();
@@ -47,6 +48,7 @@ describe('SimulationPanel', () => {
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 150, truckShare: 0.1, seed: 1 });
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 100, truckShare: 0.2, seed: 1 });
     expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 100, truckShare: 0.1, seed: 7 });
+    expect(props.onSettings).toHaveBeenCalledWith({ demandScale: 100, truckShare: 0.1, seed: 1, signalMode: 'fixed' });
     // Use one statistics sample even when the latest rendered frame already has 12 vehicles.
     expect(screen.getByText('3')).toBeTruthy();
     expect(screen.getByText('36.0 km/h')).toBeTruthy();

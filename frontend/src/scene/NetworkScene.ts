@@ -5,7 +5,8 @@ import { loadBasemap, loadBasemapRing } from '../basemap/loader';
 import { expandBbox as expandBboxKm } from '../basemap/tiles';
 import { lodFor, sameLod, type LodState } from '../lib/lod';
 import { expandBbox } from '../lib/area';
-import { frameRect, limitsFor } from '../lib/rtsCamera';
+import { stepDriverView, type DriverSmoother, type DriverTelemetry, type VehiclePose } from '../lib/driverView';
+import { frameRect, limitsFor, type RtsCameraState } from '../lib/rtsCamera';
 import { nextPick, uniqueOwners, type PreviousPick } from '../lib/picking';
 import { fromScene, LocalTangentPlane, toScene } from '../network/geo';
 import { MeshData, type PickTarget } from '../network/meshData';
@@ -20,6 +21,7 @@ import { CrossingLayer } from './CrossingLayer';
 import { HeatmapLayer } from './HeatmapLayer';
 import { SignLayer } from './SignLayer';
 import { SimulationLayer } from './SimulationLayer';
+import { SmartSignalLayer } from './SmartSignalLayer';
 import { TransitLayer } from './TransitLayer';
 
 /** Basemap ground layers in drawing order (see loadBasemapFor). */
@@ -52,6 +54,43 @@ const COLORS = {
 function addRibbon(data: MeshData, line: [number, number, number][], width: number, lift: number): void {
   const raise = (p: readonly number[]): [number, number, number] => [p[0]!, p[1]!, p[2]! + lift];
   data.strip(offsetPolyline(line, width / 2).map(raise), offsetPolyline(line, -width / 2).map(raise));
+}
+
+/** Vertex-colored gradient sky dome shown around the horizon in first-person driver view. */
+function createSkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(2600, 28, 18);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const zenith = new THREE.Color(0x3b7eb8);
+  const midSky = new THREE.Color(0x8bc2e6);
+  const horizon = new THREE.Color(0xeaf2f8);
+  const earth = new THREE.Color(0xcfcac0);
+  const c = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const ny = pos.getY(i) / 2600;
+    if (ny >= 0) {
+      const t = Math.pow(Math.min(1, ny), 0.55);
+      if (t < 0.35) {
+        c.copy(horizon).lerp(midSky, t / 0.35);
+      } else {
+        c.copy(midSky).lerp(zenith, (t - 0.35) / 0.65);
+      }
+    } else {
+      const t = Math.min(1, Math.pow(-ny, 0.45) * 1.4);
+      c.copy(horizon).lerp(earth, t);
+    }
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -10;
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 const GROUND_COLORS = { landuse: COLORS.landuse, park: COLORS.park, water: COLORS.water } as const;
@@ -99,6 +138,7 @@ export class NetworkScene {
   private readonly overlayGroup = new THREE.Group();
   private readonly highlightGroup = new THREE.Group();
   private readonly simulation = new SimulationLayer();
+  private readonly smartSignals = new SmartSignalLayer();
   private readonly signs = new SignLayer();
   private readonly transit = new TransitLayer();
   private readonly crossings = new CrossingLayer();
@@ -109,12 +149,21 @@ export class NetworkScene {
   private lod: LodState = lodFor(0);
   private readonly lastCamera = new THREE.Matrix4();
   private readonly ground: THREE.Mesh;
+  private readonly skyDome: THREE.Mesh;
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
   /** Route of the selected vehicle (#125). */
   private readonly routeGroup = new THREE.Group();
   /** Vehicle the camera follows (#130). */
   private followed: number | null = null;
+  /** First-person driver view state. */
+  private driverId: number | null = null;
+  private driverSmoother: DriverSmoother | null = null;
+  private driverCallback: ((telemetry: DriverTelemetry | null) => void) | null = null;
+  private driverLastReport = 0;
+  private savedCameraState: RtsCameraState | null = null;
+  private driverLook = { yaw: 0, pitch: 0 };
+  private driverDrag: { id: number; x: number; y: number } | null = null;
   private readonly clock = new THREE.Timer();
   private frameHandle = 0;
   private dirty = true;
@@ -159,19 +208,37 @@ export class NetworkScene {
     // Drawn before the terrain and the basemap ground layers, which do not write depth.
     this.ground.renderOrder = -5;
     this.ground.scale.set(20_000, 20_000, 1);
-    this.scene.add(this.ground, this.basemapGroup, this.networkGroup, this.tunnelGroup, this.overlayGroup, this.highlightGroup, this.routeGroup, this.simulation.group, this.signs.group, this.transit.group, this.heatmap.group, this.terrain.group);
+    this.skyDome = createSkyDome();
+    this.scene.add(this.skyDome, this.ground, this.basemapGroup, this.networkGroup, this.tunnelGroup, this.overlayGroup, this.highlightGroup, this.routeGroup, this.simulation.group, this.smartSignals.group, this.signs.group, this.transit.group, this.heatmap.group, this.terrain.group);
     this.scene.add(this.crossings.markings, this.crossings.pedestrians);
 
     this.controls = new RtsCameraController(this.camera, this.renderer.domElement, (x, y) => this.pick(x, y));
+    this.renderer.domElement.addEventListener('pointerdown', this.onDriverPointerDown);
+    this.renderer.domElement.addEventListener('pointermove', this.onDriverPointerMove);
+    this.renderer.domElement.addEventListener('pointerup', this.onDriverPointerUp);
+    this.renderer.domElement.addEventListener('pointercancel', this.onDriverPointerUp);
+    this.renderer.domElement.addEventListener('dblclick', this.onDriverDblClick);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
     this.animate();
   }
 
-  /** Prepares the live simulation overlay (signal heads) for the loaded package. */
+  /** Prepares the live simulation overlay (signal heads + Smart City sensors) for the loaded package. */
   prepareSimulation(pkg: NetworkPackage, signalGroupIds: readonly string[]): void {
     this.simulation.prepare(pkg, signalGroupIds);
+    this.smartSignals.prepare(pkg);
+    this.dirty = true;
+  }
+
+  /** Updates live Smart City sensor bars and junction switch-countdown beacons. */
+  updateSmartSignals(signals: readonly import('../sim/networkProtocol').SmartSignalTelemetry[]): void {
+    this.smartSignals.update(signals);
+    this.dirty = true;
+  }
+
+  setSmartSignalsVisible(visible: boolean): void {
+    this.smartSignals.setVisible(visible);
     this.dirty = true;
   }
 
@@ -207,7 +274,9 @@ export class NetworkScene {
   }
 
   clearSimulation(): void {
+    if (this.driverId !== null) this.setDriverView(null);
     this.simulation.clear();
+    this.smartSignals.clear();
     this.simulation.selected = null;
     disposeGroup(this.routeGroup);
     this.crossings.clearPedestrians();
@@ -221,6 +290,7 @@ export class NetworkScene {
   private networkBbox: BBox | null = null;
 
   loadPackage(pkg: NetworkPackage, options: { keepCamera?: boolean } = {}): void {
+    if (this.driverId !== null) this.setDriverView(null);
     this.networkBbox = pkg.bbox;
     this.currentPackage = pkg;
     this.heatmap.clear();
@@ -401,6 +471,67 @@ export class NetworkScene {
   }
 
   /**
+   * Enters or exits first-person ego Driver View for a vehicle. Renders from the seated driver's
+   * eye position with a sky horizon dome, drag-to-look-around, and live attitude telemetry for the
+   * cockpit Artificial Horizon HUD.
+   */
+  setDriverView(id: number | null, onTelemetry?: (telemetry: DriverTelemetry | null) => void): void {
+    if (id === null) {
+      const cb = onTelemetry ?? this.driverCallback;
+      if (this.driverId === null) {
+        cb?.(null);
+        return;
+      }
+      this.driverId = null;
+      this.driverSmoother = null;
+      this.driverCallback = null;
+      this.driverDrag = null;
+      this.driverLook = { yaw: 0, pitch: 0 };
+      this.simulation.hiddenId = null;
+      this.skyDome.visible = false;
+      this.camera.fov = 45;
+      this.camera.up.set(0, 1, 0);
+      this.controls.enabled = true;
+      if (this.savedCameraState) {
+        this.controls.setState(this.savedCameraState);
+        this.savedCameraState = null;
+      }
+      this.applyLod(true);
+      this.dirty = true;
+      cb?.(null);
+      return;
+    }
+
+    if (this.driverId === null) {
+      this.savedCameraState = {
+        ...this.controls.state,
+        target: [this.controls.state.target[0], this.controls.state.target[1]],
+      };
+    }
+    this.driverId = id;
+    this.driverSmoother = null;
+    this.driverCallback = onTelemetry ?? null;
+    this.driverLastReport = 0;
+    this.driverLook = { yaw: 0, pitch: 0 };
+    this.driverDrag = null;
+    this.followed = null;
+    this.controls.enabled = false;
+    this.simulation.hiddenId = id;
+    this.simulation.vehicleScale = 1;
+    for (const m of this.lodMeshes.markings) m.visible = true;
+    for (const m of this.lodMeshes.buildings) m.visible = true;
+    this.camera.fov = 65;
+    this.camera.near = 0.25;
+    this.camera.far = 3500;
+    this.camera.updateProjectionMatrix();
+    this.skyDome.visible = true;
+
+    const pose = this.simulation.poseOf(id);
+    if (pose) this.applyDriverCamera(pose, 0.016, true);
+    this.dirty = true;
+  }
+
+  /**
    * Draws a vehicle's trip (#125, #129): the links still ahead bright, the links driven so far faint,
    * and the rest of its original route, where it no longer follows it, in a second colour; null clears it.
    */
@@ -467,6 +598,9 @@ export class NetworkScene {
 
   /** Current camera turn (radians, 0 = north up) for the compass (#156). */
   cameraYaw(): number {
+    if (this.driverId !== null && this.driverSmoother) {
+      return Math.PI / 2 - (this.driverSmoother.heading + this.driverLook.yaw);
+    }
     return this.controls.state.yaw;
   }
 
@@ -487,16 +621,24 @@ export class NetworkScene {
     cancelAnimationFrame(this.frameHandle);
     this.clock.dispose();
     this.simulation.dispose();
+    this.smartSignals.dispose();
     this.crossings.dispose();
     this.signs.clear();
     this.terrain.clear();
     this.transit.clear();
     this.basemapAbort?.abort();
     this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener('pointerdown', this.onDriverPointerDown);
+    this.renderer.domElement.removeEventListener('pointermove', this.onDriverPointerMove);
+    this.renderer.domElement.removeEventListener('pointerup', this.onDriverPointerUp);
+    this.renderer.domElement.removeEventListener('pointercancel', this.onDriverPointerUp);
+    this.renderer.domElement.removeEventListener('dblclick', this.onDriverDblClick);
     this.controls.dispose();
     for (const g of [this.basemapGroup, this.networkGroup, this.tunnelGroup, this.overlayGroup, this.highlightGroup]) disposeGroup(g);
     this.ground.geometry.dispose();
     (this.ground.material as THREE.Material).dispose();
+    this.skyDome.geometry.dispose();
+    (this.skyDome.material as THREE.Material).dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -537,7 +679,10 @@ export class NetworkScene {
           }
         }
         GROUND_ORDER.forEach((kind, order) => {
-          const mesh = this.addMesh(this.basemapGroup, meshes[kind], new THREE.MeshLambertMaterial({ color: GROUND_COLORS[kind], depthWrite: false }));
+          const mat = terrain
+            ? new THREE.MeshLambertMaterial({ color: GROUND_COLORS[kind], depthWrite: false, flatShading: true, side: THREE.DoubleSide })
+            : new THREE.MeshBasicMaterial({ color: GROUND_COLORS[kind], depthWrite: false, side: THREE.DoubleSide });
+          const mesh = this.addMesh(this.basemapGroup, meshes[kind], mat);
           mesh.renderOrder = -3.5 + order * 0.1;
         });
         this.dirty = true;
@@ -572,7 +717,10 @@ export class NetworkScene {
         // Ground layers never hide roads, vehicles or markings: drawn first (terrain, landuse, park,
         // water) without writing depth, so on slopes where they rise above a road the road stays visible.
         const ground = (color: number, order: number) => {
-          const mesh = this.addMesh(this.basemapGroup, meshes[GROUND_ORDER[order]!], new THREE.MeshLambertMaterial({ color, depthWrite: false }));
+          const mat = terrain
+            ? new THREE.MeshLambertMaterial({ color, depthWrite: false, flatShading: true, side: THREE.DoubleSide })
+            : new THREE.MeshBasicMaterial({ color, depthWrite: false, side: THREE.DoubleSide });
+          const mesh = this.addMesh(this.basemapGroup, meshes[GROUND_ORDER[order]!], mat);
           mesh.renderOrder = -3 + order;
         };
         ground(COLORS.landuse, 0);
@@ -640,27 +788,85 @@ export class NetworkScene {
     this.frameHandle = requestAnimationFrame(this.animate);
     this.clock.update();
     const dt = Math.min(this.clock.getDelta(), 0.1);
-    if (this.controls.update(dt)) this.dirty = true;
-    this.applyLod(false);
-    if (this.followView) this.followBasemap();
-    if (this.followed !== null) {
-      const p = this.simulation.positionOf(this.followed);
-      const t = this.controls.state.target;
-      if (!p) this.followed = null;
-      else if (Math.hypot(p[0] - t[0], -p[1] - t[1]) > 0.05) this.controls.setState({ ...this.controls.state, target: [p[0], -p[1]] });
-    }
-    // Render on demand: camera movement, new content or resize. Pointer moves mark dirty via the camera.
-    const fogFar = Math.max(4000, this.controls.state.distance * 12);
     const fog = this.scene.fog as THREE.Fog;
-    if (fog.far !== fogFar) {
-      fog.far = fogFar;
-      fog.near = fogFar * 0.35;
-      this.dirty = true;
+    if (this.driverId !== null) {
+      const pose = this.simulation.poseOf(this.driverId);
+      if (!pose) {
+        this.setDriverView(null);
+      } else {
+        this.applyDriverCamera(pose, dt, false);
+        if (fog.far !== 3200 || fog.near !== 1400) {
+          fog.near = 1400;
+          fog.far = 3200;
+          this.dirty = true;
+        }
+      }
+    } else {
+      if (this.controls.update(dt)) this.dirty = true;
+      this.applyLod(false);
+      if (this.followView) this.followBasemap();
+      if (this.followed !== null) {
+        const p = this.simulation.positionOf(this.followed);
+        const t = this.controls.state.target;
+        if (!p) this.followed = null;
+        else if (Math.hypot(p[0] - t[0], -p[1] - t[1]) > 0.05) this.controls.setState({ ...this.controls.state, target: [p[0], -p[1]] });
+      }
+      // Render on demand: camera movement, new content or resize. Pointer moves mark dirty via the camera.
+      const fogFar = Math.max(6000, this.controls.state.distance * 14);
+      if (fog.far !== fogFar) {
+        fog.far = fogFar;
+        fog.near = fogFar * 0.72;
+        this.dirty = true;
+      }
     }
     if (this.dirty || this.cameraMoved()) {
       this.dirty = false;
       this.renderer.render(this.scene, this.camera);
     }
+  };
+
+  private applyDriverCamera(pose: VehiclePose, dt: number, forceReport: boolean): void {
+    const { smoother, camera, telemetry } = stepDriverView(pose, this.driverSmoother, dt, this.driverLook.yaw, this.driverLook.pitch);
+    this.driverSmoother = smoother;
+    this.camera.position.set(camera.eye[0], camera.eye[1], camera.eye[2]);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(camera.lookAt[0], camera.lookAt[1], camera.lookAt[2]);
+    if (Math.abs(camera.roll) > 1e-4) this.camera.rotateZ(camera.roll);
+    this.camera.updateMatrixWorld();
+    this.skyDome.position.copy(this.camera.position);
+    this.dirty = true;
+
+    const now = performance.now();
+    if (this.driverCallback && (forceReport || now - this.driverLastReport >= 66)) {
+      this.driverLastReport = now;
+      this.driverCallback(telemetry);
+    }
+  }
+
+  private onDriverPointerDown = (e: PointerEvent): void => {
+    if (this.driverId === null) return;
+    this.driverDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    this.renderer.domElement.setPointerCapture?.(e.pointerId);
+  };
+
+  private onDriverPointerMove = (e: PointerEvent): void => {
+    if (this.driverId === null || !this.driverDrag || this.driverDrag.id !== e.pointerId) return;
+    const dx = e.clientX - this.driverDrag.x;
+    const dy = e.clientY - this.driverDrag.y;
+    this.driverDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    this.driverLook.yaw = Math.max(-1.6, Math.min(1.6, this.driverLook.yaw - dx * 0.0055));
+    this.driverLook.pitch = Math.max(-0.35, Math.min(0.35, this.driverLook.pitch - dy * 0.0045));
+    this.dirty = true;
+  };
+
+  private onDriverPointerUp = (e: PointerEvent): void => {
+    if (this.driverDrag?.id === e.pointerId) this.driverDrag = null;
+  };
+
+  private onDriverDblClick = (): void => {
+    if (this.driverId === null) return;
+    this.driverLook = { yaw: 0, pitch: 0 };
+    this.dirty = true;
   };
 
   /**

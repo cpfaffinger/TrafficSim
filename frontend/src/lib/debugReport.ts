@@ -1,6 +1,7 @@
 import type { PackageIndex } from '../network/inspect';
 import type { PickTarget } from '../network/meshData';
-import type { DebugKind } from '../sim/networkProtocol';
+import type { NetworkPackage } from '../network/types';
+import type { DebugKind, SimLogEntry } from '../sim/networkProtocol';
 
 /** What a debug download is about (#129). */
 export interface DebugSelection {
@@ -66,6 +67,53 @@ export function debugReport(selection: DebugSelection, simulationJson: string, c
 export function debugFileName(selection: DebugSelection, time: number): string {
   const lane = selection.kind === 'lane' ? `-${selection.lane}` : '';
   return `trafficsim-debug-${selection.kind}-${selection.id}${lane}-t${Math.round(time)}.json`;
+}
+
+/** Complete reproducible export of the entire world package and full live simulation state + log. */
+export function worldDebugReport(
+  worldSimulationJson: string,
+  pkg: NetworkPackage | null,
+  context: DebugContext,
+) {
+  const simulation = JSON.parse(worldSimulationJson) as Record<string, unknown>;
+  return {
+    format: 'trafficsim-world-debug-v1',
+    createdAt: new Date().toISOString(),
+    ...context,
+    reproducibility: simulation.reproducibility ?? null,
+    simulation,
+    world: pkg,
+  };
+}
+
+/** Reproducible export of the structured simulation event log with seed, config and checksum. */
+export function simLogReport(
+  log: readonly SimLogEntry[],
+  reproducibility: unknown,
+  context: DebugContext,
+) {
+  return {
+    format: 'trafficsim-log-v1',
+    createdAt: new Date().toISOString(),
+    ...context,
+    reproducibility,
+    entryCount: log.length,
+    log,
+  };
+}
+
+const slug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'world';
+
+export function worldDebugFileName(name: string, seed: number, time: number): string {
+  return `trafficsim-world-debug-${slug(name)}-seed${seed}-t${Math.round(time)}.json`;
+}
+
+export function simLogFileName(name: string, seed: number, time: number): string {
+  return `trafficsim-log-${slug(name)}-seed${seed}-t${Math.round(time)}.json`;
 }
 
 /** Saves text as a file in the browser. */

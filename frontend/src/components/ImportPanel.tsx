@@ -29,8 +29,8 @@ export interface ImportPanelProps {
   api: ViewerApi;
   /** Proposed area to preview in the scene (null clears it); rings are drawn as outlines. */
   onArea: (area: BBox | Ring | null, closed?: boolean) => void;
-  /** Routes map clicks to the polygon drawer (#110); null releases the map. */
-  onDraw?: (handler: ((point: LonLat) => void) | null) => void;
+  /** Routes map clicks to the polygon/rectangle drawer (#110); null releases the map. */
+  onDraw?: (handler: ((point: LonLat) => void) | null, mode?: 'rect' | 'polygon') => void;
   onPackage: (pkg: NetworkPackage) => boolean | void;
   onGeocoderAttribution?: (attribution: string) => void;
   language?: string;
@@ -54,7 +54,7 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
   // While drawing, every map click adds a corner (#114: no explicit finish step).
   useEffect(() => {
     if (!onDraw || !drawing) return;
-    onDraw((point) => setShape((s) => (s ? { ring: [...s.ring, point] } : s)));
+    onDraw((point) => setShape((s) => (s ? { ring: [...s.ring, point] } : s)), 'polygon');
     return () => onDraw(null);
   }, [onDraw, drawing]);
 
@@ -85,10 +85,12 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
       setPhase(null);
       setError(null);
       onArea(bbox);
-    });
+    }, 'rect');
     return () => onDraw(null);
   }, [onDraw, drawingRect, onArea]);
   const startRect = () => {
+    setSelection(null);
+    setShape(null);
     rectCorner.current = null;
     setRect({ corner: null });
     onArea([], false);
@@ -246,7 +248,9 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
       {rect && (
         <section aria-label="Rectangle import area">
           <h2>Import area — rectangle</h2>
-          <p className="muted">{rect.corner ? 'Click the opposite corner on the map.' : 'Click one corner of the area on the map.'}</p>
+          <p className="muted">
+            {rect.corner ? 'Click the opposite corner on the map.' : 'Drag a rectangle on the map, or click two opposite corners.'}
+          </p>
           <div className="buttons">
             <button type="button" onClick={cancelRect}>
               Cancel
@@ -278,7 +282,7 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
           onChange={changeArea}
           onImport={startImport}
           onCancel={cancelSelection}
-          {...(onDraw ? { onCustomShape: startShape } : {})}
+          {...(onDraw ? { onCustomShape: startShape, onRedrawRect: startRect } : {})}
         />
       )}
       {shape && (

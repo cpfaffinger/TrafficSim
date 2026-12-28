@@ -3,7 +3,15 @@
 import init, { builtinRoadClassProfilesJson, NetworkSim } from '../generated/sim-core/trafficsim_sim_core.js';
 import { scaleDemand } from './demandScale';
 import { stepsFor } from './protocol';
-import { NETWORK_SNAPSHOT_STRIDE, type FromNetworkWorker, type SimStats, type ToNetworkWorker, type VehicleInfo } from './networkProtocol';
+import {
+  NETWORK_SNAPSHOT_STRIDE,
+  type FromNetworkWorker,
+  type SimLogEntry,
+  type SimStats,
+  type SmartSignalTelemetry,
+  type ToNetworkWorker,
+  type VehicleInfo,
+} from './networkProtocol';
 import { sharedMemoryAvailable, SnapshotBuffer } from './snapshotBuffer';
 
 const TICK_MS = 33;
@@ -45,6 +53,9 @@ function postFrame(forceStats = false): void {
   const snapshot = sim.snapshot();
   const signals = sim.signalStates();
   const stats = withStats ? (JSON.parse(sim.statsJson()) as SimStats) : null;
+  const smartSignals = withStats ? (JSON.parse(sim.smartSignalsJson()) as SmartSignalTelemetry[]) : undefined;
+  const simLog = withStats ? (JSON.parse(sim.simLogJson()) as SimLogEntry[]) : undefined;
+  const checksum = withStats ? sim.stateChecksum() : undefined;
   const vehicles = snapshot.length / NETWORK_SNAPSHOT_STRIDE;
   const pedestrians = hasCrossings ? sim.pedestrianSnapshot() : undefined;
   const vehicle = watched === null ? undefined : (JSON.parse(sim.vehicleJson(watched)) as VehicleInfo | null);
@@ -55,10 +66,16 @@ function postFrame(forceStats = false): void {
       post({ type: 'buffer', buffer: shared.buffer as SharedArrayBuffer });
     }
     shared.publish(snapshot);
-    post({ type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot: null, vehicles, signals, stats, pedestrians, vehicle }, [signals.buffer, ...extra]);
+    post(
+      { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot: null, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum },
+      [signals.buffer, ...extra],
+    );
     return;
   }
-  post({ type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot, vehicles, signals, stats, pedestrians, vehicle }, [snapshot.buffer, signals.buffer, ...extra]);
+  post(
+    { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum },
+    [snapshot.buffer, signals.buffer, ...extra],
+  );
 }
 
 function tick(): void {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { SimulationSettings } from '../components/SimulationPanel';
 import type { NetworkPackage } from '../network/types';
 import type { NetworkScene } from '../scene/NetworkScene';
-import { buildConfig, NETWORK_SNAPSHOT_STRIDE, type DebugKind, type SimStats, type VehicleInfo } from '../sim/networkProtocol';
+import { buildConfig, NETWORK_SNAPSHOT_STRIDE, type DebugKind, type SimLogEntry, type SimStats, type SmartSignalTelemetry, type VehicleInfo } from '../sim/networkProtocol';
 import { NetworkSimClient } from '../sim/networkSimClient';
 import { SnapshotBuffer } from '../sim/snapshotBuffer';
 
@@ -28,6 +28,9 @@ export function useNetworkSimulation(
   const demandKey = scenarioDemand === undefined ? '' : JSON.stringify(scenarioDemand);
   const [vehicles, setVehicles] = useState(0);
   const [stats, setStats] = useState<SimStats | null>(null);
+  const [smartSignals, setSmartSignals] = useState<SmartSignalTelemetry[]>([]);
+  const [simLog, setSimLog] = useState<SimLogEntry[]>([]);
+  const [checksum, setChecksum] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Watched vehicle (#125): its latest state; `left` once it reached its destination. */
   const [vehicle, setVehicle] = useState<{ info: VehicleInfo; left: boolean } | null>(null);
@@ -45,6 +48,9 @@ export function useNetworkSimulation(
     setTimeOfDay(null);
     setVehicles(0);
     setStats(null);
+    setSmartSignals([]);
+    setSimLog([]);
+    setChecksum(null);
     setError(null);
     setVehicle(null);
     sceneRef.current?.clearSimulation();
@@ -66,6 +72,12 @@ export function useNetworkSimulation(
           setTimeOfDay(message.timeOfDay);
           setVehicles(message.vehicles);
           if (message.stats) setStats(message.stats);
+          if (message.smartSignals) {
+            setSmartSignals(message.smartSignals);
+            sceneRef.current?.updateSmartSignals(message.smartSignals);
+          }
+          if (message.simLog) setSimLog(message.simLog);
+          if (message.checksum) setChecksum(message.checksum);
           if (message.vehicle !== undefined) {
             const info = message.vehicle;
             setVehicle((v) => (info ? { info, left: false } : v ? { info: v.info, left: true } : null));
@@ -88,7 +100,13 @@ export function useNetworkSimulation(
     client.init({
       packageJson: JSON.stringify(pkg),
       configJson: buildConfig(
-        { demandScale: settings.demandScale, truckShare: settings.truckShare, heterogeneity: 0.1 },
+        {
+          demandScale: settings.demandScale,
+          truckShare: settings.truckShare,
+          heterogeneity: 0.1,
+          signalMode: settings.signalMode,
+          priorityBias: settings.priorityBias,
+        },
         demandKey ? (JSON.parse(demandKey) as unknown) : undefined,
       ),
       seed: settings.seed,
@@ -99,7 +117,7 @@ export function useNetworkSimulation(
       clientRef.current = null;
     };
     // Restart on a new package, new settings or an explicit restart.
-  }, [pkg, settings.demandScale, settings.truckShare, settings.seed, generation, sceneRef, demandKey]);
+  }, [pkg, settings.demandScale, settings.truckShare, settings.seed, settings.signalMode, settings.priorityBias, generation, sceneRef, demandKey]);
 
   const play = useCallback(() => {
     clientRef.current?.play();
@@ -135,6 +153,9 @@ export function useNetworkSimulation(
     timeOfDay,
     vehicles,
     stats,
+    smartSignals,
+    simLog,
+    checksum,
     error,
     play,
     pause,

@@ -51,6 +51,9 @@ const groupIndex = (groupId: string | null | undefined) => {
   return m ? Number(m[1]) : 0;
 };
 
+const isAlwaysGreenGroup = (g: { id: string; green: [number, number][] }, cycle: number) =>
+  g.id.endsWith(':ga') || (g.green.length === 1 && g.green[0]![0] <= 0.05 && g.green[0]![1] >= cycle - 0.05);
+
 /** The plan currently compiled for the node, or a two-phase default for nodes without signals. */
 export function draftFromPackage(index: PackageIndex, nodeId: string): SignalPlanDraft {
   const signal = index.signals.get(nodeId);
@@ -60,11 +63,16 @@ export function draftFromPackage(index: PackageIndex, nodeId: string): SignalPla
     approaches.forEach((a, i) => (approachPhase[a.link.id] = i % 2));
     return { cycle: 90, offset: 0, phaseGreen: [40, 40], approachPhase };
   }
-  const groups = [...signal.groups].sort((a, b) => groupIndex(a.id) - groupIndex(b.id));
+  // Exclude internal always-green clearance groups (`:ga`, spanning the whole cycle) so they do
+  // not masquerade as a timed phase and squash the real phases via fitGreens.
+  const timed = signal.groups.filter((g) => !isAlwaysGreenGroup(g, signal.cycle));
+  const groups = [...(timed.length ? timed : signal.groups)].sort((a, b) => groupIndex(a.id) - groupIndex(b.id));
+  const phaseIndexById = new Map(groups.map((g, i) => [g.id, i]));
   const phaseGreen = groups.map((g) => Math.max(MIN_GREEN, Math.round(g.green.reduce((s, [a, b]) => s + (b - a), 0))));
   for (const a of approaches) {
     const c = index.pkg.connectors.find((x) => x.node === nodeId && x.fromLink === a.link.id);
-    approachPhase[a.link.id] = Math.min(groupIndex(c?.signalGroup), Math.max(0, phaseGreen.length - 1));
+    const mapped = c?.signalGroup ? phaseIndexById.get(c.signalGroup) : undefined;
+    approachPhase[a.link.id] = mapped ?? Math.min(groupIndex(c?.signalGroup), Math.max(0, phaseGreen.length - 1));
   }
   const draft = { cycle: signal.cycle, offset: signal.offset, phaseGreen: phaseGreen.length ? phaseGreen : [40], approachPhase };
   // Overlapping groups (a left-turn approach goes on after the oncoming traffic) become phases one after another.

@@ -88,7 +88,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const [driverTelemetry, setDriverTelemetry] = useState<DriverTelemetry | null>(null);
   const [basemap, setBasemap] = useState<{ status: BasemapStatus; attribution: string | null }>({ status: 'idle', attribution: null });
   const [geocoderAttribution, setGeocoderAttribution] = useState<string | null>(null);
-  const [showTunnels, setShowTunnels] = useState(true);
+  const [showTunnels, setShowTunnels] = useState(false);
   // The demo town is not a real place: no basemap under it by default.
   const [showBasemap, setShowBasemap] = useState(!demo);
   const [demoError, setDemoError] = useState<string | null>(null);

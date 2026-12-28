@@ -33,6 +33,21 @@ export function buildRoadSurfaces(ctx: BuildContext, out: SurfaceTargets): void 
   }
 
   for (const [nodeId, connectors] of ctx.connectorsByNode) {
+    // At a one-way fork the ribbons already cover the movements. A convex cap would
+    // pave the entire triangular island between the branches (e.g. Vienna l347).
+    if (connectors.every((c) => c.fromLink === connectors[0]!.fromLink) &&
+        connectors.some((c) => c.toLink !== connectors[0]!.toLink) &&
+        connectors.every((c) => !ctx.links.get(c.toLink)?.oppositeLink)) {
+      // Preserve the junction pick target below the movements without filling the island.
+      const owner = ctx.registry.register({ kind: 'node', nodeId });
+      for (const c of connectors) {
+        const mesh = isTunnelConnector(ctx, c) ? out.tunnelSurface : out.surface;
+        const { left, right } = connectorEdges(ctx, c);
+        mesh.setOwner(owner);
+        mesh.strip(lift(left, -JUNCTION_PATCH_DROP), lift(right, -JUNCTION_PATCH_DROP));
+      }
+      continue;
+    }
     const patch = junctionPatch(ctx, connectors);
     if (!patch) continue;
     const mesh = connectors.every((c) => isTunnelConnector(ctx, c)) ? out.tunnelSurface : out.surface;
@@ -140,9 +155,9 @@ export function junctionPatch(ctx: BuildContext, connectors: readonly Connector[
   }
   const hull = convexHull(pts.map((p) => [p[0], p[1]] as const));
   if (hull.length < 3) return null;
-  const z = pts.reduce((sum, p) => sum + p[2], 0) / pts.length - JUNCTION_PATCH_DROP;
-  return lift(
-    hull.map(([x, y]) => [x, y, 0] as Vec3),
-    z,
-  );
+  // Preserve the grade at each cut instead of intersecting sloped lanes with a flat cap.
+  return hull.map(([x, y]) => {
+    const p = pts.find((point) => point[0] === x && point[1] === y)!;
+    return [x, y, p[2] - JUNCTION_PATCH_DROP];
+  });
 }

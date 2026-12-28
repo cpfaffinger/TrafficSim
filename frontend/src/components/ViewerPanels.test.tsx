@@ -104,7 +104,7 @@ describe('ViewToolbar', () => {
     };
     render(<ViewToolbar {...props} />);
     fireEvent.click(screen.getByLabelText('Basemap'));
-    fireEvent.click(screen.getByLabelText('Tunnels'));
+    fireEvent.click(screen.getByLabelText('Tunnel overlay'));
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }));
     expect(props.onShowBasemap).toHaveBeenCalledWith(false);
     expect(props.onShowTunnels).toHaveBeenCalledWith(false);

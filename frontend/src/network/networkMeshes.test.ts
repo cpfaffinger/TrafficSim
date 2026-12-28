@@ -116,3 +116,44 @@ describe('connector ribbons', () => {
     }
   });
 });
+
+describe('legacy Vienna junction geometry', () => {
+  it('removes the reversed 15 cm stub at l347 without moving the endpoint', () => {
+    const link = straightLink('l347', 'a', 'b', [0, 0], [15, 0]);
+    link.lanes[0]!.geometry = [[0, 0, 0], [-0.15, 0.02, 0], [9, 0, 0], [15, 0, 0]];
+    const meshes = buildNetworkMeshes(packageOf([], [link]));
+    expect(meshes.surface.triangleCount).toBe(4);
+    expect(meshes.extent[0]).toBe(0);
+    expect(link.lanes[0]!.geometry).toHaveLength(4);
+  });
+
+  it('spreads the n37 two-to-four lane transition over the narrow approach', () => {
+    const a = straightLink('a', 'w', 'n37', [-60, 0], [0, 0], { lanes: 2 });
+    const b = straightLink('b', 'n37', 'e', [0, 0], [70, 0], { lanes: 4 });
+    const turns = [0, 1, 1, 1].map((fromLane, toLane) => ({
+      ...connector(String(toLane), 'n37', a, b), fromLane, toLane,
+    }));
+    const m = buildNetworkMeshes(packageOf([node('n37', 0, 0)], [a, b], turns));
+    const patch = ownedVertices(m.surface, m.registry.indexOf({ kind: 'node', nodeId: 'n37' })!);
+    expect(Math.min(...patch.map(([x]) => x))).toBeLessThan(-8);
+    expect(Math.max(...patch.map(([x]) => x))).toBe(0);
+    expect(a.lanes[0]!.geometry.at(-1)).toEqual([0, -1.5, 0]);
+  });
+
+  it('leaves the island between one-way branches unpaved', () => {
+    const a = straightLink('a', 'w', 'fork', [-60, 0], [-10, 0]);
+    const b = straightLink('b', 'fork', 'e', [10, 0], [60, 0]);
+    const c = straightLink('c', 'fork', 's', [10, -10], [50, -30]);
+    const turns = [connector('ab', 'fork', a, b), connector('ac', 'fork', a, c)];
+    const m = buildNetworkMeshes(packageOf([node('fork', 0, 0)], [a, b, c], turns));
+    const patch = m.registry.indexOf({ kind: 'node', nodeId: 'fork' })!;
+    expect(m.surface.trianglesOf(patch)).toHaveLength(m.surface.triangleCount / 2 - 3);
+    expect(m.registry.indexOf({ kind: 'connector', connectorId: 'ac' })).toBeDefined();
+  });
+
+  it('does not build walls to datum zero under terrain-level streets', () => {
+    const pkg = packageOf([], [straightLink('a', 'w', 'e', [0, 0], [60, 0], { z: 21 })]);
+    pkg.terrain = { west: 0, south: 0, rows: 2, columns: 2, cellSize: 100, heights: [21, 21, 21, 21], originElevation: 180 };
+    expect(buildNetworkMeshes(pkg).structures.triangleCount).toBe(0);
+  });
+});

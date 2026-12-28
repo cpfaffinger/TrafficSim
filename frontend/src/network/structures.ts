@@ -1,11 +1,11 @@
+import { terrainHeightAt } from './terrain';
 import { isTunnel, linkEdges, linkWidth, maxZ, type BuildContext } from './buildContext';
 import type { MeshData } from './meshData';
 import { cumulativeLengths, distanceToSegmentSq, lift, offsetPolyline, stationAt } from './polyline';
 import type { Link, Vec3 } from './types';
 
 /**
- * Bridges, embankments and tunnel portals (#96). Geometry `z` is the schematic elevation from the
- * package (6 m per layer, ADR-0016); there is no terrain, the ground is z = 0.
+ * Bridges, embankments and tunnel portals (#96). Flat packages use zero as their ground datum.
  */
 
 export const ELEVATED_THRESHOLD = 0.5;
@@ -52,7 +52,10 @@ export function buildStructures(ctx: BuildContext, structures: MeshData): void {
   const ground = groundObstacles(ctx);
   for (const link of ctx.pkg.links) {
     if (isTunnel(link)) continue;
-    if (maxZ(link.geometry) <= ELEVATED_THRESHOLD) continue;
+    const terrain = ctx.pkg.terrain;
+    if (terrain) {
+      if (link.structure !== 'bridge' && !link.geometry.some(([x, y, z]) => z - terrainHeightAt(terrain, x, y) > ELEVATED_THRESHOLD)) continue;
+    } else if (maxZ(link.geometry) <= ELEVATED_THRESHOLD) continue;
     structures.setOwner(ctx.registry.register({ kind: 'link', linkId: link.id }));
     if (link.structure === 'bridge') {
       bridgeDeck(link, structures);
@@ -60,7 +63,7 @@ export function buildStructures(ctx: BuildContext, structures: MeshData): void {
         structures.box(pier.a, pier.b, pier.width, 0, pier.top);
       }
     } else {
-      embankment(link, structures);
+      embankment(link, structures, terrain);
     }
   }
   tunnelPortals(ctx, structures);
@@ -110,9 +113,9 @@ function parapet(edge: Vec3[], inward: number, mesh: MeshData): void {
 }
 
 /** Retaining walls from elevated non-bridge links (ramps) down to the ground. */
-function embankment(link: Link, mesh: MeshData): void {
+function embankment(link: Link, mesh: MeshData, terrain: BuildContext['pkg']['terrain']): void {
   const { left, right } = linkEdges(link);
-  const toGround = (line: Vec3[]) => line.map((p) => [p[0], p[1], 0] as Vec3);
+  const toGround = (line: Vec3[]) => line.map((p) => [p[0], p[1], terrain ? Math.min(p[2], terrainHeightAt(terrain, p[0], p[1]) - 1.1) : 0] as Vec3);
   mesh.strip(right, toGround(right)); // right wall (faces outward right)
   if (link.oppositeLink === null) mesh.strip(toGround(left), left); // left wall (faces outward left)
 }
@@ -198,4 +201,29 @@ function portal(link: Link, atEnd: boolean, mesh: MeshData): void {
     mesh.box([p[0] - dir[0] * h, p[1] - dir[1] * h], [p[0] + dir[0] * h, p[1] + dir[1] * h], PORTAL_THICKNESS, base, base + PORTAL_HEIGHT);
   }
   mesh.box([posts[0][0], posts[0][1]], [posts[1][0], posts[1][1]], PORTAL_THICKNESS, base + PORTAL_HEIGHT - 1, base + PORTAL_HEIGHT);
+}
+
+/** Double-sided lining, open at both ends. Continue through unbranched underground joints. */
+export function buildTunnelShell(ctx: BuildContext, mesh: MeshData): void {
+  const section = (left: Vec3[], right: Vec3[]) => {
+    const topLeft = lift(left, PORTAL_HEIGHT - 1);
+    const topRight = lift(right, PORTAL_HEIGHT - 1);
+    mesh.strip(left, topLeft);
+    mesh.strip(topRight, right);
+    mesh.strip(topLeft, topRight);
+  };
+  for (const link of ctx.pkg.links) {
+    if (!isTunnel(link)) continue;
+    const { left, right } = linkEdges(link);
+    section(left, right);
+  }
+  for (const turns of ctx.connectorsByNode.values()) {
+    const first = turns[0]!;
+    if (!turns.every((c) => c.fromLink === first.fromLink && c.toLink === first.toLink)) continue;
+    const a = ctx.links.get(first.fromLink)!;
+    const b = ctx.links.get(first.toLink)!;
+    if (!isTunnel(a) || !isTunnel(b)) continue;
+    const start = linkEdges(a), end = linkEdges(b);
+    section([start.left.at(-1)!, end.left[0]!], [start.right.at(-1)!, end.right[0]!]);
+  }
 }

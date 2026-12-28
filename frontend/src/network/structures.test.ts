@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadGoldenFixture } from '../test/goldenFixture';
 import { node, packageOf, straightLink } from '../test/networkFactory';
 import { createBuildContext } from './buildContext';
+import { buildNetworkMeshes } from './networkMeshes';
 import { MeshData } from './meshData';
 import { buildStructures, DECK_THICKNESS, ObstacleGrid, PARAPET_HEIGHT, pierPlacements, portalFrame, PORTAL_HEIGHT } from './structures';
 import type { NetworkPackage } from './types';
@@ -122,6 +123,12 @@ describe('tunnels', () => {
     const tris = mesh.trianglesOf(t);
     expect(tris).toHaveLength(3 * 10); // two posts + lintel, 10 triangles each
     expect(Math.max(...heights(mesh, tris))).toBeCloseTo(PORTAL_HEIGHT);
+  });
+
+  it('encloses a tunnel with side walls and a roof, keeping the entrance open', () => {
+    const { tunnelShell } = buildNetworkMeshes(packageOf(nodes, [open, tunnel]));
+    expect(tunnelShell.triangleCount).toBe(6);
+    expect(Math.max(...tunnelShell.positions.filter((_, i) => i % 3 === 1))).toBeCloseTo(PORTAL_HEIGHT - 1);
   });
 
   it('frames the carriageway with posts outside the lanes', () => {

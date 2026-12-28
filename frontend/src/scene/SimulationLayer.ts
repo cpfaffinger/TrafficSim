@@ -19,6 +19,9 @@ export class SimulationLayer {
   private markers: SignalMarker[] = [];
   /** Enlargement of vehicles when the camera is far away (#80). */
   vehicleScale = 1;
+  tunnelPitch: ((x: number, y: number, z: number, heading: number) => number | null) | undefined;
+  private readonly pitchRotation = new THREE.Quaternion();
+  private readonly lateral = new THREE.Vector3(0, 0, 1);
   /** Vehicle drawn highlighted (#125). */
   selected: number | null = null;
   /** Vehicle hidden from rendering (e.g. ego vehicle in first-person driver view). */
@@ -83,7 +86,10 @@ export class SimulationLayer {
       if (id === this._hiddenId) {
         this.scale.set(0, 0, 0);
       } else {
-        const s = this.vehicleScale;
+        // Map enlargement can push traffic through the roof. Keep true dimensions in the bore.
+        const pitch = this.tunnelPitch?.(x, y, z, snapshot[o + 3]!) ?? null;
+        if (pitch !== null) this.quaternion.multiply(this.pitchRotation.setFromAxisAngle(this.lateral, pitch));
+        const s = pitch === null ? this.vehicleScale : 1;
         this.scale.set(Math.max(0.5, snapshot[o + 5]!) * Math.min(2, s), dims.height * s, dims.width * s);
       }
       this.matrix.compose(this.position, this.quaternion, this.scale);

@@ -1,4 +1,5 @@
-import { isTunnel, type BuildContext } from './buildContext';
+import { isTunnel, linkEdges, type BuildContext } from './buildContext';
+import { PORTAL_HEIGHT } from './structures';
 import type { MeshData } from './meshData';
 import {
   cumulativeLengths,
@@ -109,10 +110,25 @@ export interface MarkingTargets {
   tunnelMarkings: MeshData;
 }
 
-export function buildMarkings(ctx: BuildContext, out: MarkingTargets): void {
+export function buildMarkings(ctx: BuildContext, out: MarkingTargets, tapers: ReadonlySet<string> = new Set()): void {
+  for (const id of tapers) {
+    const turn = ctx.connectorsByNode.get(id)![0]!;
+    const a = linkEdges(ctx.links.get(turn.fromLink)!);
+    const b = linkEdges(ctx.links.get(turn.toLink)!);
+    paintLine(out.markings, [a.left.at(-1)!, b.left[0]!], EDGE_INSET, EDGE_LINE_WIDTH, (len) => [[0, len]]);
+    paintLine(out.markings, [a.right.at(-1)!, b.right[0]!], -EDGE_INSET, EDGE_LINE_WIDTH, (len) => [[0, len]]);
+  }
   for (const link of ctx.pkg.links) {
     const mesh = isTunnel(link) ? out.tunnelMarkings : out.markings;
     mesh.setOwner(-1);
+    if (isTunnel(link)) {
+      // Recessed strip lights just below the ceiling, rendered with the unlit tunnel paint.
+      const { left, right } = linkEdges(link);
+      const lights = (length: number) => dashIntervals(length, 2.5, 5);
+      const height = PORTAL_HEIGHT - 1.08;
+      paintLine(mesh, lift(left, height), 0.6, 0.14, lights);
+      paintLine(mesh, lift(right, height), -0.6, 0.14, lights);
+    }
     laneBoundaries(link, mesh);
     leftEdgeLine(ctx, link, mesh);
     if (EDGE_LINE_ROADS.has(link.roadClass)) rightEdgeLine(link, mesh);

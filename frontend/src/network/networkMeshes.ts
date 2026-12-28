@@ -1,14 +1,16 @@
+import { renderRoads } from './renderRoads';
 import { createBuildContext } from './buildContext';
 import { buildMarkings } from './markings';
 import { MeshData, PickRegistry } from './meshData';
 import { buildRoadSurfaces } from './roadSurface';
-import { buildStructures } from './structures';
+import { buildStructures, buildTunnelShell } from './structures';
 import type { NetworkPackage } from './types';
 
 /** All renderable geometry of one network package, merged per material (one draw call each). */
 export interface NetworkMeshes {
   registry: PickRegistry;
   surface: MeshData;
+  tunnelShell: MeshData;
   tunnelSurface: MeshData;
   markings: MeshData;
   tunnelMarkings: MeshData;
@@ -18,10 +20,12 @@ export interface NetworkMeshes {
 }
 
 export function buildNetworkMeshes(pkg: NetworkPackage): NetworkMeshes {
-  const ctx = createBuildContext(pkg);
+  const roads = renderRoads(pkg);
+  const ctx = createBuildContext(roads);
   const out: NetworkMeshes = {
     registry: ctx.registry,
     surface: new MeshData(),
+    tunnelShell: new MeshData(),
     tunnelSurface: new MeshData(),
     markings: new MeshData(),
     tunnelMarkings: new MeshData(),
@@ -29,8 +33,9 @@ export function buildNetworkMeshes(pkg: NetworkPackage): NetworkMeshes {
     extent: networkExtent(pkg),
   };
   buildRoadSurfaces(ctx, out);
-  buildMarkings(ctx, out);
+  buildMarkings(ctx, out, roads.tapers);
   buildStructures(ctx, out.structures);
+  buildTunnelShell(ctx, out.tunnelShell);
   return out;
 }
 

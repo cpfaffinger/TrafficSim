@@ -35,7 +35,7 @@ export function ViewToolbar(p: ViewToolbarProps) {
           <input type="checkbox" checked={p.showBasemap} onChange={(e) => p.onShowBasemap(e.target.checked)} /> Basemap
         </label>
         <label>
-          <input type="checkbox" checked={p.showTunnels} onChange={(e) => p.onShowTunnels(e.target.checked)} /> Tunnels
+          <input type="checkbox" checked={p.showTunnels} onChange={(e) => p.onShowTunnels(e.target.checked)} /> Tunnel overlay
         </label>
         {p.onShowTerrain && (
           <label>

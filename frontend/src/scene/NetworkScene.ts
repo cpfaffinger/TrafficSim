@@ -1,3 +1,4 @@
+import { clipGround, tunnelCut } from './tunnelCut';
 import * as THREE from 'three';
 import { buildBasemapMeshes } from '../basemap/basemapMeshes';
 import { isRing, type Ring } from '../lib/polygonArea';
@@ -134,6 +135,8 @@ export class NetworkScene {
   private readonly controls: RtsCameraController;
   private readonly basemapGroup = new THREE.Group();
   private readonly networkGroup = new THREE.Group();
+  private tunnelMask: ReturnType<typeof tunnelCut> = null;
+  private tunnelOverlay = false;
   private readonly tunnelGroup = new THREE.Group();
   private readonly overlayGroup = new THREE.Group();
   private readonly highlightGroup = new THREE.Group();
@@ -313,6 +316,13 @@ export class NetworkScene {
     this.transit.load(pkg);
     this.crossings.load(pkg);
     const structures = this.addMesh(this.networkGroup, m.structures, new THREE.MeshLambertMaterial({ color: COLORS.concrete, flatShading: true }));
+    // The physical tunnel is always present. Only its map overlay is optional.
+    this.addMesh(this.networkGroup, m.tunnelShell, new THREE.MeshLambertMaterial({
+      color: 0x858380, side: THREE.DoubleSide, flatShading: true,
+    }));
+    const floor = this.addMesh(this.networkGroup, m.tunnelSurface, new THREE.MeshLambertMaterial({ color: COLORS.asphalt, side: THREE.DoubleSide }));
+    this.addMesh(this.networkGroup, m.tunnelMarkings, new THREE.MeshBasicMaterial({ color: COLORS.marking, side: THREE.DoubleSide }));
+    this.tunnelGroup.visible = this.tunnelOverlay;
     const ghost = (opacity: number, color: number) =>
       new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: this.driverId !== null, side: THREE.DoubleSide });
     const tunnel = this.addMesh(this.tunnelGroup, m.tunnelSurface, ghost(0.35, COLORS.tunnel));
@@ -322,7 +332,7 @@ export class NetworkScene {
     this.pickables = [
       { mesh: surface, data: m.surface },
       { mesh: structures, data: m.structures },
-      { mesh: tunnel, data: m.tunnelSurface },
+      { mesh: floor, data: m.tunnelSurface },
     ];
 
     const [minE, minN, maxE, maxN] = m.extent;
@@ -335,6 +345,18 @@ export class NetworkScene {
     // Terrain (#87): height field under the network, carved along non-tunnel road corridors so
     // decimated hillside triangles never poke through smoothed roads; far ground sits below its min.
     this.terrain.load(pkg.terrain, { links: pkg.links, connectors: pkg.connectors });
+    this.tunnelMask = tunnelCut(m.tunnelSurface);
+    this.simulation.tunnelPitch = this.tunnelMask?.pitch;
+    for (const mesh of [...this.crossings.markings.children, ...this.signs.group.children]) {
+      if (mesh instanceof THREE.Mesh) clipGround(mesh.material, this.tunnelMask);
+    }
+    // Some legacy surface junction caps extend across the descending approach.
+    clipGround(surface.material as THREE.Material, this.tunnelMask);
+    clipGround(markings.material as THREE.Material, this.tunnelMask);
+    clipGround(this.ground.material as THREE.Material, this.tunnelMask);
+    for (const mesh of this.terrain.group.children) {
+      if (mesh instanceof THREE.Mesh) clipGround(mesh.material, this.tunnelMask);
+    }
     this.ground.position.y = Math.min(-0.3, (this.terrain.minHeight ?? 0) - 1);
     this.loadBasemapFor(pkg.bbox, pkg.origin, pkg.terrain, this.surroundingsKm);
     this.dirty = true;
@@ -386,7 +408,8 @@ export class NetworkScene {
   }
 
   setTunnelsVisible(visible: boolean): void {
-    this.tunnelGroup.visible = visible;
+    this.tunnelOverlay = visible;
+    this.tunnelGroup.visible = visible && this.driverId === null;
     this.dirty = true;
   }
 
@@ -473,7 +496,8 @@ export class NetworkScene {
 
   // The map intentionally reveals underground features. In the cockpit, terrain must occlude them.
   private setOverlayDepthTest(enabled: boolean): void {
-    for (const group of [this.tunnelGroup, this.highlightGroup, this.routeGroup]) {
+    this.tunnelGroup.visible = this.tunnelOverlay && !enabled;
+    for (const group of [this.highlightGroup, this.routeGroup]) {
       for (const child of group.children) {
         if (child instanceof THREE.Mesh) child.material.depthTest = enabled;
       }
@@ -636,6 +660,7 @@ export class NetworkScene {
     this.smartSignals.dispose();
     this.crossings.dispose();
     this.signs.clear();
+    this.tunnelMask?.texture.dispose();
     this.terrain.clear();
     this.transit.clear();
     this.basemapAbort?.abort();
@@ -664,6 +689,8 @@ export class NetworkScene {
   }
 
   private clearNetwork(): void {
+    this.tunnelMask?.texture.dispose();
+    this.tunnelMask = null;
     disposeGroup(this.networkGroup);
     disposeGroup(this.tunnelGroup);
     disposeGroup(this.highlightGroup);

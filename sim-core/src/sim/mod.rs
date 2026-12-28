@@ -351,6 +351,7 @@ pub enum SimLogKind {
     ForcedEntry,
     StuckRemoved,
     Stranded,
+    DemandChanged,
 }
 
 /// One structured entry in the simulation event log.

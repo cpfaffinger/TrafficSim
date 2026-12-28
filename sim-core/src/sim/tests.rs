@@ -3685,3 +3685,60 @@ fn perf_grid() {
         s.stats_json()
     );
 }
+
+#[test]
+fn live_demand_scale_and_cycle_adjust_without_resetting_run() {
+    use crate::demand::TimeProfile;
+
+    let b = corridor(1, 500.0, 20.0);
+    let mut cfg = with_demand(1200.0);
+    cfg.start_time_of_day = crate::demand::TimeOfDay(0.0); // 00:00
+    let mut s = sim(&b, cfg);
+
+    // Run 60 seconds at default 100%.
+    s.run(600);
+    let spawned_before = s.stats().spawned;
+    let time_before = s.time();
+    assert!(spawned_before > 5, "should spawn vehicles initially");
+
+    // Scale to 0% live: time and vehicles stay intact, no new vehicles spawn after queue drains.
+    s.set_demand_scale(0.0).unwrap();
+    assert_eq!(s.demand_scale(), 0.0);
+    assert_eq!(s.time(), time_before);
+    assert_eq!(s.stats().spawned, spawned_before);
+    s.run(600); // +60s at 0%
+    let after_zero = s.stats().spawned;
+    assert_eq!(s.time(), 120.0);
+    // Run another 60s at 0% — zero new vehicles should spawn now.
+    s.run(600);
+    assert_eq!(s.stats().spawned, after_zero);
+
+    // Ramp back up to 100% + attach a 24h cycle: 0-6h = 10%, 6-8h = 80%, 8-24h = 20%.
+    let mut hourly = vec![0.2; 24];
+    hourly[0..6].fill(0.1);
+    hourly[6..8].fill(0.8);
+    s.set_demand_scale(1.0).unwrap();
+    s.set_demand_cycle(Some(TimeProfile {
+        interval: 3600.0,
+        factors: hourly,
+    }))
+    .unwrap();
+    assert!((s.current_demand_factor() - 0.1).abs() < 1e-9);
+    assert!(s.world_debug()["reproducibility"]["demandCycle"].is_object());
+    assert!(
+        s.sim_log()
+            .iter()
+            .any(|e| e.kind == crate::sim::SimLogKind::DemandChanged),
+        "live demand changes are recorded in sim log"
+    );
+
+    // Advance into 06:00-08:00 rush window without resetting: effective factor shifts to 0.8.
+    let steps_to_6h = ((6.0 * 3600.0 - s.time()) / s.time_step()).round() as usize;
+    s.run(steps_to_6h + 10);
+    assert!((s.current_demand_factor() - 0.8).abs() < 1e-9);
+    assert!(s.stats().spawned > after_zero);
+
+    // Reject invalid scales.
+    assert!(s.set_demand_scale(-0.1).is_err());
+    assert!(s.set_demand_scale(6.0).is_err());
+}

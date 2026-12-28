@@ -114,6 +114,10 @@ pub(super) struct Demand {
     type_profile: Vec<u32>,
     /// Time of day at simulation time 0 (s).
     pub start_time: f64,
+    /// Global live demand multiplier applied to all sources (1.0 = 100%).
+    pub global_scale: f64,
+    /// Optional live dynamic demand-cycle profile overriding per-source time-of-day curves.
+    pub override_profile: Option<TimeProfile>,
 }
 
 /// Cumulative sums of weights.
@@ -189,6 +193,8 @@ impl Demand {
             profiles: Vec::new(),
             type_profile: vec![NONE; fleet.catalogue.len()],
             start_time: config.start_time_of_day.0,
+            global_scale: 1.0,
+            override_profile: None,
         };
         let mut profile_names: BTreeMap<String, u32> = BTreeMap::new();
         let mut profile = |d: &mut Demand, name: &Option<String>| -> Result<u32, String> {
@@ -441,15 +447,47 @@ impl Demand {
         (p != NONE).then(|| &self.profiles[p as usize])
     }
 
+    fn effective_profile(&self, src: &Source) -> Option<&TimeProfile> {
+        self.override_profile
+            .as_ref()
+            .or_else(|| self.profile(src.profile))
+    }
+
+    fn effective_rate(&self, src: &Source) -> f64 {
+        src.rate * self.global_scale
+    }
+
     /// Sets the base rate and draws the next arrival from `now`.
     fn set_rate(&self, src: &mut Source, vehicles_per_hour: f64, now: f64) {
         src.rate = vehicles_per_hour / 3600.0;
-        src.next_arrival = if src.rate > 0.0 {
+        let eff_rate = self.effective_rate(src);
+        src.next_arrival = if eff_rate > 0.0 {
             let work = -detmath::ln(1.0 - src.rng.next_f64());
-            arrival_after(now, work, src.rate, self.profile(src.profile), self.start_time)
+            arrival_after(now, work, eff_rate, self.effective_profile(src), self.start_time)
         } else {
             f64::INFINITY
         };
+    }
+
+    /// Re-schedules all arrival processes from `now` after a live demand scale or cycle change.
+    /// Non-homogeneous Poisson processes are memoryless, so redrawing `Exp(1)` work from `now`
+    /// transitions smoothly without resetting vehicles, routes, or elapsed time.
+    fn reschedule_all(&mut self, now: f64) {
+        let start_time = self.start_time;
+        let global_scale = self.global_scale;
+        let override_profile = self.override_profile.as_ref();
+        let profiles = &self.profiles;
+        for src in &mut self.sources {
+            let eff_rate = src.rate * global_scale;
+            let profile =
+                override_profile.or_else(|| (src.profile != NONE).then(|| &profiles[src.profile as usize]));
+            src.next_arrival = if eff_rate > 0.0 {
+                let work = -detmath::ln(1.0 - src.rng.next_f64());
+                arrival_after(now, work, eff_rate, profile, start_time)
+            } else {
+                f64::INFINITY
+            };
+        }
     }
 
     /// Generated vehicles not inserted yet.
@@ -461,10 +499,11 @@ impl Demand {
         self.type_profile.iter().any(|&p| p != NONE)
     }
 
-    /// Current rate factor of a source's profile.
+    /// Current effective rate factor of a source (time-of-day profile × global live scale).
     fn factor(&self, src: &Source, now: f64) -> f64 {
-        self.profile(src.profile)
+        self.effective_profile(src)
             .map_or(1.0, |p| p.factor(self.start_time + now))
+            * self.global_scale
     }
 }
 
@@ -531,8 +570,8 @@ impl Simulation {
         let next = arrival_after(
             src.next_arrival,
             work,
-            src.rate,
-            d.profile(src.profile),
+            d.effective_rate(src),
+            d.effective_profile(src),
             d.start_time,
         );
         let dest_set = src.dest_set;
@@ -844,5 +883,72 @@ impl Simulation {
     /// Time of day (seconds since midnight, wrapping at 24 h).
     pub fn time_of_day(&self) -> f64 {
         (self.demand.start_time + self.time).rem_euclid(crate::demand::DAY)
+    }
+
+    /// Adjusts the global demand multiplier live (0.0..=5.0) without resetting the simulation.
+    pub fn set_demand_scale(&mut self, scale: f64) -> Result<(), String> {
+        if !(scale.is_finite() && (0.0..=5.0).contains(&scale)) {
+            return Err("demand scale must be between 0 and 5".into());
+        }
+        if (self.demand.global_scale - scale).abs() <= 1e-9 {
+            return Ok(());
+        }
+        self.demand.global_scale = scale;
+        self.demand.reschedule_all(self.time);
+        self.push_log(
+            super::SimLogKind::DemandChanged,
+            serde_json::json!({
+                "kind": "scale",
+                "scale": (scale * 1000.0).round() / 1000.0,
+                "timeOfDay": self.time_of_day().round(),
+                "effectiveFactor": (self.current_demand_factor() * 1000.0).round() / 1000.0,
+            }),
+        );
+        Ok(())
+    }
+
+    /// Current global demand multiplier (1.0 = 100%).
+    pub fn demand_scale(&self) -> f64 {
+        self.demand.global_scale
+    }
+
+    /// Sets or clears a live dynamic 24h demand cycle without resetting the simulation.
+    /// When `Some`, replaces per-source time-of-day curves so the cycle's exact percentages apply.
+    pub fn set_demand_cycle(&mut self, profile: Option<TimeProfile>) -> Result<(), String> {
+        if let Some(ref p) = profile {
+            p.validate("demandCycle")?;
+        }
+        if self.demand.override_profile == profile {
+            return Ok(());
+        }
+        let active = profile.is_some();
+        self.demand.override_profile = profile;
+        self.demand.reschedule_all(self.time);
+        self.push_log(
+            super::SimLogKind::DemandChanged,
+            serde_json::json!({
+                "kind": "cycle",
+                "active": active,
+                "timeOfDay": self.time_of_day().round(),
+                "effectiveFactor": (self.current_demand_factor() * 1000.0).round() / 1000.0,
+            }),
+        );
+        Ok(())
+    }
+
+    /// Active live dynamic demand cycle, if any.
+    pub fn demand_cycle(&self) -> Option<&TimeProfile> {
+        self.demand.override_profile.as_ref()
+    }
+
+    /// Current effective demand factor at the simulated time of day (profile factor × global scale).
+    pub fn current_demand_factor(&self) -> f64 {
+        if let Some(ref p) = self.demand.override_profile {
+            return p.factor(self.demand.start_time + self.time) * self.demand.global_scale;
+        }
+        if let Some(src) = self.demand.sources.iter().find(|s| s.rate > 0.0) {
+            return self.demand.factor(src, self.time);
+        }
+        self.demand.global_scale
     }
 }

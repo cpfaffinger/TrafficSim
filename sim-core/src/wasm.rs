@@ -215,6 +215,38 @@ impl NetworkSim {
         self.sim.time_of_day()
     }
 
+    /// Adjusts the global demand multiplier live (0.0..=5.0) without resetting the simulation.
+    #[wasm_bindgen(js_name = setDemandScale)]
+    pub fn set_demand_scale(&mut self, scale: f64) -> Result<(), JsError> {
+        self.sim.set_demand_scale(scale).map_err(|e| JsError::new(&e))
+    }
+
+    /// Current global demand multiplier (1.0 = 100%).
+    #[wasm_bindgen(getter, js_name = demandScale)]
+    pub fn demand_scale(&self) -> f64 {
+        self.sim.demand_scale()
+    }
+
+    /// Sets or clears a live dynamic 24h demand cycle (`TimeProfile` JSON, or `""` / `"null"` to clear).
+    #[wasm_bindgen(js_name = setDemandCycleJson)]
+    pub fn set_demand_cycle_json(&mut self, json: &str) -> Result<(), JsError> {
+        let trimmed = json.trim();
+        let profile = if trimmed.is_empty() || trimmed == "null" {
+            None
+        } else {
+            let p: crate::demand::TimeProfile = serde_json::from_str(trimmed)
+                .map_err(|e| JsError::new(&format!("invalid demand cycle JSON: {e}")))?;
+            Some(p)
+        };
+        self.sim.set_demand_cycle(profile).map_err(|e| JsError::new(&e))
+    }
+
+    /// Current effective demand factor at the simulated time of day (cycle/curve × global scale).
+    #[wasm_bindgen(getter, js_name = currentDemandFactor)]
+    pub fn current_demand_factor(&self) -> f64 {
+        self.sim.current_demand_factor()
+    }
+
     /// Overrides the routing travel time of a link (seconds) for vehicles generated from now on.
     #[wasm_bindgen(js_name = setLinkTravelTime)]
     pub fn set_link_travel_time(&mut self, link_id: &str, seconds: f64) -> Result<(), JsError> {
@@ -425,6 +457,16 @@ mod tests {
         assert!(sim.driver_profiles_json().contains("\"distracted\""));
         assert_eq!(builtin_vehicle_types_json(), sim.vehicle_types_json());
         assert_eq!(builtin_driver_profiles_json(), sim.driver_profiles_json());
+        assert_eq!(sim.demand_scale(), 1.0);
+        assert!(sim.set_demand_scale(1.5).is_ok());
+        assert_eq!(sim.demand_scale(), 1.5);
+        assert!(
+            sim.set_demand_cycle_json(r#"{"interval":3600,"factors":[0.1,0.1,0.1,0.1,0.1,0.1,0.8,0.8,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]}"#)
+                .is_ok()
+        );
+        // 07:00:30 falls in hour 7 (factor 0.8) × scale 1.5 = 1.2
+        assert!((sim.current_demand_factor() - 1.2).abs() < 1e-9);
+        assert!(sim.set_demand_cycle_json("").is_ok());
     }
 
     #[test]

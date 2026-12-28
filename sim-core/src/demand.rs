@@ -67,7 +67,7 @@ impl Default for TimeOfDay {
 }
 
 /// Time-of-day curve: piecewise constant factors, repeating with period `interval × len`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TimeProfile {
     /// Length of one factor interval (s), e.g. 900 for 15-minute factors.

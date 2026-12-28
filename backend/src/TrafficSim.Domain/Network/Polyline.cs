@@ -127,6 +127,17 @@ public static class Polyline
             }
         }
 
+        // Emit each collapsed midpoint once. A zero-length leg has no normal for road edges.
+        var write = 1;
+        for (var read = 1; read < result.Count - 1; read++)
+        {
+            if (result[read] != result[write - 1])
+            {
+                result[write++] = result[read];
+            }
+        }
+
+        result.RemoveRange(write, result.Count - 1 - write);
         return CleanEnds(result);
     }
 

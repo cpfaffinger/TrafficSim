@@ -32,6 +32,17 @@ describe('lengths', () => {
 });
 
 describe('offsetPolyline', () => {
+  it('uses the real bend at collapsed lane samples without changing ribbon indices', () => {
+    const a = [123.421, -121.619, -7.325] as const;
+    const b = [121.467, -121.474, -7.348] as const;
+    const c = [117.503, -120.956, -7.401] as const;
+    for (const width of [-1.875, 1.875]) {
+      const expected = offsetPolyline([a, b, c], width);
+      const actual = offsetPolyline([a, a, b, b, b, c, c], width);
+      expect(actual).toEqual([expected[0], expected[0], expected[1], expected[1], expected[1], expected[2], expected[2]]);
+    }
+  });
+
   it('offsets to the right of the driving direction', () => {
     expect(offsetPolyline(east, 2)).toEqual([
       [0, -2, 0],

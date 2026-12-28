@@ -50,15 +50,17 @@ export function offsetPolyline(line: Polyline, distance: number | readonly numbe
   const at = (i: number) => (typeof distance === 'number' ? distance : (distance[i] ?? 0));
   if (n < 2) return line.map((p) => [p[0], p[1], p[2]]);
   const out: Vec3[] = [];
-  for (let i = 0; i < n; i++) {
-    const p = line[i]!;
+  // Collapsed samples share a bend. Keep each ribbon index and its own width and height.
+  for (let i = 0; i < n; ) {
+    let last = i;
+    while (last + 1 < n && line[last + 1]![0] === line[i]![0] && line[last + 1]![1] === line[i]![1]) last++;
     let nx: number;
     let ny: number;
-    if (i === 0) [nx, ny] = rightNormal(segmentDir(line, 0));
-    else if (i === n - 1) [nx, ny] = rightNormal(segmentDir(line, n - 2));
+    if (i === 0) [nx, ny] = rightNormal(segmentDir(line, Math.min(last, n - 2)));
+    else if (last === n - 1) [nx, ny] = rightNormal(segmentDir(line, i - 1));
     else {
       const [ax, ay] = rightNormal(segmentDir(line, i - 1));
-      const [bx, by] = rightNormal(segmentDir(line, i));
+      const [bx, by] = rightNormal(segmentDir(line, last));
       const mx = ax + bx;
       const my = ay + by;
       const ml = Math.hypot(mx, my);
@@ -70,8 +72,11 @@ export function offsetPolyline(line: Polyline, distance: number | readonly numbe
         ny = (my / ml) * scale;
       }
     }
-    const d = at(i);
-    out.push([p[0] + nx * d, p[1] + ny * d, p[2]]);
+    for (; i <= last; i++) {
+      const p = line[i]!;
+      const d = at(i);
+      out.push([p[0] + nx * d, p[1] + ny * d, p[2]]);
+    }
   }
   return out;
 }

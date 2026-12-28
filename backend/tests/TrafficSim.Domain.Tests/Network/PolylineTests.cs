@@ -64,6 +64,16 @@ public class PolylineTests
     }
 
     [Fact]
+    public void Collapsed_inside_miters_do_not_leave_duplicate_lane_samples()
+    {
+        // Krems l30: a short segment between two long legs folds on the inside lane.
+        Vec3[] path = [new(123.295, -123.490), new(121.299, -123.341), new(121.248, -123.336), new(117.246, -122.814)];
+        var lane = Polyline.Offset(path, 1.875);
+        Assert.All(lane.Zip(lane.Skip(1)), pair => Assert.True(pair.First.X > pair.Second.X));
+        Assert.Equal(3, lane.Count);
+    }
+
+    [Fact]
     public void Balanced_turn_tracks_a_quarter_circle()
     {
         var curve = Polyline.Bezier(new Vec3(0, 0), new Vec3(1, 0), new Vec3(10, 10), new Vec3(0, 1));

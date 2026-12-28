@@ -9,6 +9,8 @@ export interface DriverHudProps {
   roadName?: string | null;
   /** Vehicle type label (e.g. "car", "bus"). */
   vehicleLabel?: string | null;
+  routeVisible: boolean;
+  onToggleRoute: () => void;
   onExit: () => void;
 }
 
@@ -19,7 +21,7 @@ const BANK_TICKS = [-30, -20, -10, 0, 10, 20, 30] as const;
  * First-person driver cockpit overlay with a live Artificial Horizon (pitch + cornering bank),
  * digital speedometer, speed-limit sign, compass heading, grade readout and exit control.
  */
-export function DriverHud({ telemetry, speedLimitKmh = null, roadName = null, vehicleLabel = null, onExit }: DriverHudProps) {
+export function DriverHud({ telemetry, speedLimitKmh = null, roadName = null, vehicleLabel = null, routeVisible, onToggleRoute, onExit }: DriverHudProps) {
   // Clamp visual attitude deflection inside the attitude sphere.
   const pitchOffset = Math.max(-28, Math.min(28, telemetry.pitchDeg * 2.4));
   const rollAngle = Math.max(-30, Math.min(30, telemetry.rollDeg));
@@ -37,6 +39,9 @@ export function DriverHud({ telemetry, speedLimitKmh = null, roadName = null, ve
           {vehicleLabel ? ` (${vehicleLabel})` : ''}
           {roadName ? ` · ${roadName}` : ''}
         </span>
+        <button type="button" className="driver-hud-exit" style={{ marginLeft: 'auto' }} onClick={onToggleRoute}>
+          {routeVisible ? 'Hide route' : 'Show route'}
+        </button>
         <button type="button" className="driver-hud-exit" onClick={onExit}>
           Exit driver view (Esc)
         </button>

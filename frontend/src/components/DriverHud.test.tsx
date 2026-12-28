@@ -8,6 +8,7 @@ afterEach(cleanup);
 
 describe('DriverHud', () => {
   it('renders artificial horizon, speed, speed limit, grade, status pills and exit action', () => {
+    const onToggleRoute = vi.fn();
     const onExit = vi.fn();
     render(
       <DriverHud
@@ -25,6 +26,8 @@ describe('DriverHud', () => {
         speedLimitKmh={80}
         roadName="B3"
         vehicleLabel="car"
+        routeVisible={false}
+        onToggleRoute={onToggleRoute}
         onExit={onExit}
       />,
     );
@@ -35,6 +38,9 @@ describe('DriverHud', () => {
     expect(screen.getByText('LANE CHG')).toBeTruthy();
     expect(screen.getByRole('img', { name: /Artificial horizon/ })).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Show route' }));
+    expect(onToggleRoute).toHaveBeenCalledOnce();
+    expect(onExit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Exit driver view/i }));
     expect(onExit).toHaveBeenCalledTimes(1);
   });

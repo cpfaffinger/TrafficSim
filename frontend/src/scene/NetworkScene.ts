@@ -314,7 +314,7 @@ export class NetworkScene {
     this.crossings.load(pkg);
     const structures = this.addMesh(this.networkGroup, m.structures, new THREE.MeshLambertMaterial({ color: COLORS.concrete, flatShading: true }));
     const ghost = (opacity: number, color: number) =>
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: this.driverId !== null, side: THREE.DoubleSide });
     const tunnel = this.addMesh(this.tunnelGroup, m.tunnelSurface, ghost(0.35, COLORS.tunnel));
     tunnel.renderOrder = 5;
     const tunnelMarkings = this.addMesh(this.tunnelGroup, m.tunnelMarkings, ghost(0.5, COLORS.marking));
@@ -410,7 +410,7 @@ export class NetworkScene {
       color: COLORS.highlight,
       transparent: true,
       opacity: 0.55,
-      depthTest: false,
+      depthTest: this.driverId !== null,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -470,6 +470,15 @@ export class NetworkScene {
     if (id !== null) this.focusVehicle(id);
   }
 
+  // The map intentionally reveals underground features. In the cockpit, terrain must occlude them.
+  private setOverlayDepthTest(enabled: boolean): void {
+    for (const group of [this.tunnelGroup, this.highlightGroup, this.routeGroup]) {
+      for (const child of group.children) {
+        if (child instanceof THREE.Mesh) child.material.depthTest = enabled;
+      }
+    }
+  }
+
   /**
    * Enters or exits first-person ego Driver View for a vehicle. Renders from the seated driver's
    * eye position with a sky horizon dome, drag-to-look-around, and live attitude telemetry for the
@@ -483,6 +492,7 @@ export class NetworkScene {
         return;
       }
       this.driverId = null;
+      this.setOverlayDepthTest(false);
       this.driverSmoother = null;
       this.driverCallback = null;
       this.driverDrag = null;
@@ -509,6 +519,7 @@ export class NetworkScene {
       };
     }
     this.driverId = id;
+    this.setOverlayDepthTest(true);
     this.driverSmoother = null;
     this.driverCallback = onTelemetry ?? null;
     this.driverLastReport = 0;
@@ -546,7 +557,7 @@ export class NetworkScene {
       const data = new MeshData();
       for (const line of lines(ids)) addRibbon(data, line, width, lift);
       if (data.triangleCount === 0) return;
-      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: this.driverId !== null, depthWrite: false, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(toBufferGeometry(data), material);
       mesh.renderOrder = 9;
       this.routeGroup.add(mesh);

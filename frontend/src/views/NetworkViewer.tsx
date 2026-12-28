@@ -83,6 +83,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   /** Clicked vehicle (#125): its state, route and trip in the inspector. */
   const [vehicleId, setVehicleId] = useState<number | null>(null);
   const [following, setFollowing] = useState(false);
+  const [driverRoute, setDriverRoute] = useState(false);
   const [driverView, setDriverView] = useState(false);
   const [driverTelemetry, setDriverTelemetry] = useState<DriverTelemetry | null>(null);
   const [basemap, setBasemap] = useState<{ status: BasemapStatus; attribution: string | null }>({ status: 'idle', attribution: null });
@@ -290,10 +291,10 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   useEffect(() => {
     if (!watched || vehicleId === null) return;
     const info = watched.info;
-    sceneRef.current?.showRoute(watched.left ? null : { ahead: info.route.slice(info.routePos), driven: info.trail.slice(0, -1), original: info.originalRoute });
+    sceneRef.current?.showRoute(watched.left || (driverView && !driverRoute) ? null : { ahead: info.route.slice(info.routePos), driven: info.trail.slice(0, -1), original: info.originalRoute });
     // Redraw only when the vehicle moves on to another link (routeKey), not on every frame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey, vehicleId]);
+  }, [routeKey, vehicleId, driverView, driverRoute]);
   const linkName = useCallback((id: string) => index?.links.get(id)?.name ?? null, [index]);
   // Debug download (#129): the simulation's view of the selection plus its package data.
   const selection = useMemo(() => debugSelection(vehicleId, target, index), [vehicleId, target, index]);
@@ -617,6 +618,8 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
         {pkg && !driverView && <div className="scene-title">{demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network'}</div>}
         {driverView && driverTelemetry && (
           <DriverHud
+            routeVisible={driverRoute}
+            onToggleRoute={() => setDriverRoute((visible) => !visible)}
             telemetry={driverTelemetry}
             speedLimitKmh={watched ? watched.info.speedLimit * 3.6 : null}
             roadName={watched ? linkName(watched.info.link) : null}

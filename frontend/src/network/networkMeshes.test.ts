@@ -117,6 +117,25 @@ describe('connector ribbons', () => {
   });
 });
 
+describe('Krems bridge split', () => {
+  it('continues outer rails and markings across the connector gap without a barrier between the lanes', () => {
+    const deck = { z: 6, structure: 'bridge' as const, roadClass: 'primary' as const };
+    const a = straightLink('a', 's', 'fork', [0, -40], [0, -6], { ...deck, lanes: 2 });
+    const main = straightLink('b', 'fork', 'n', [-1.5, 6], [-1.5, 40], deck);
+    const ramp = straightLink('r', 'fork', 'e', [2, 6], [2, 40], deck);
+    const turns = [
+      { ...connector('ab', 'fork', a, main), fromLane: 1, geometry: [a.lanes[1]!.geometry[1]!, main.lanes[0]!.geometry[0]!] },
+      connector('ar', 'fork', a, ramp),
+    ];
+    const m = buildNetworkMeshes(packageOf([node('fork', 0, 0)], [a, main, ramp], turns));
+    const owner = m.registry.indexOf({ kind: 'node', nodeId: 'fork' })!;
+    const rails = ownedVertices(m.structures, owner).filter(([, y]) => y > 6);
+    expect(rails.length).toBeGreaterThan(0);
+    expect(rails.every(([x]) => Math.abs(x) > 2)).toBe(true);
+    expect(ownedVertices(m.markings, owner).length).toBeGreaterThan(0);
+  });
+});
+
 describe('legacy Vienna junction geometry', () => {
   it('removes the reversed 15 cm stub at l347 without moving the endpoint', () => {
     const link = straightLink('l347', 'a', 'b', [0, 0], [15, 0]);

@@ -85,6 +85,10 @@ function groundObstacles(ctx: BuildContext): ObstacleGrid {
 
 function bridgeDeck(link: Link, mesh: MeshData): void {
   const { left, right } = linkEdges(link);
+  deckSection(mesh, left, right, link.oppositeLink === null);
+}
+
+export function deckSection(mesh: MeshData, left: Vec3[], right: Vec3[], leftRail = true): void {
   const leftBottom = lift(left, -DECK_THICKNESS);
   const rightBottom = lift(right, -DECK_THICKNESS);
   mesh.strip(rightBottom, leftBottom); // underside (faces down)
@@ -92,7 +96,7 @@ function bridgeDeck(link: Link, mesh: MeshData): void {
   mesh.strip(leftBottom, left); // left sidewall (faces outward left)
   parapet(right, -PARAPET_WIDTH, mesh); // inward = left of the right edge
   // A two-way bridge's other direction adjoins the left edge; only one-way decks get a left parapet.
-  if (link.oppositeLink === null) parapet(left, PARAPET_WIDTH, mesh);
+  if (leftRail) parapet(left, PARAPET_WIDTH, mesh);
 }
 
 function parapet(edge: Vec3[], inward: number, mesh: MeshData): void {

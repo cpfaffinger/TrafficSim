@@ -864,6 +864,43 @@ public class NetworkCompilerTests
         Assert.InRange((before[^1] - last[0]).PlanarLength, 0, 0.6);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Krems_bridge_ramp_stays_on_its_original_side_after_lateral_alignment(bool exit)
+    {
+        // B37: both arms are very short, so easing the lateral shift can invert the
+        // order of their first ten metres of tangents even though the ramp is on the right.
+        var b = new OsmBuilder()
+            .Node(1, 0, -100).Node(2, 0, 0).Node(3, 0.7, 28).Node(4, 2, 130)
+            .Node(5, 6.6, 27.6).Node(6, 12, 58);
+        void Arm(long id, long from, long to, string road, string lanes, bool bridge)
+        {
+            b.Way(id, exit ? [from, to] : [to, from], ("highway", road), ("oneway", "yes"),
+                ("lanes", lanes), ("bridge", bridge ? "yes" : "no"), ("layer", bridge ? "1" : "0"));
+        }
+
+        Arm(10, 1, 2, "primary", "3", true);
+        Arm(11, 2, 3, "primary", "2", true);
+        Arm(12, 3, 4, "primary", "2", false);
+        Arm(13, 2, 5, "trunk_link", "1", true);
+        Arm(14, 5, 6, "trunk_link", "1", false);
+        var terrain = new TerrainGrid(-200, -200, 400, 2, 2, [0, 0, 0, 0]);
+        var net = NetworkCompiler.Compile(b.Build(), b.Area(), new CompilerOptions { Terrain = terrain });
+        var main = net.Links.Single(l => l.OsmWayId == 11);
+        var ramp = net.Links.Single(l => l.OsmWayId == 13);
+        var continuation = net.Links.Single(l => l.OsmWayId == 14);
+        var clearance = (main.TotalWidth + ramp.TotalWidth) / 2;
+        foreach (var point in ramp.Geometry)
+        {
+            var x = main.Geometry.MinBy(q => Math.Abs(q.Y - point.Y)).X;
+            Assert.True(point.X - x >= clearance - 0.3, $"Ramp crossed the main road at {point} (main x={x})");
+        }
+
+        var joint = exit ? ramp.Geometry[^1] : ramp.Geometry[0];
+        Assert.InRange((joint - (exit ? continuation.Geometry[0] : continuation.Geometry[^1])).PlanarLength, 0, 0.05);
+    }
+
     [Fact]
     public void Exit_ramp_and_main_carriageway_never_overlap_even_when_osm_centrelines_stay_close()
     {

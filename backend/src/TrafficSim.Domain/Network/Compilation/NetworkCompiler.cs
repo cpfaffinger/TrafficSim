@@ -921,7 +921,11 @@ public static class NetworkCompiler
         /// </summary>
         private void ShiftBranches()
         {
-            var shifts = BranchShifts();
+            // Freeze the branch order before easing the centre lines. On short ramps the
+            // shift can reverse the local angle and would send the clearance correction
+            // across the main carriageway if the arms were sorted a second time.
+            var layouts = new List<BranchLayout>();
+            var shifts = BranchShifts(layouts);
             var moved = new HashSet<string>(StringComparer.Ordinal);
             foreach (var link in shifts.Keys.Select(k => k.Link).Distinct())
             {
@@ -943,7 +947,7 @@ public static class NetworkCompiler
                 moved.Add(link.Id);
             }
 
-            SeparateOverlappingBranches(moved);
+            SeparateOverlappingBranches(layouts, moved);
 
             foreach (var c in _connectors.Where(c => moved.Contains(c.FromLink) || moved.Contains(c.ToLink)))
             {
@@ -956,7 +960,7 @@ public static class NetworkCompiler
         /// adjacent carriageway: pushes the secondary/ramp branch outward so its road surface and edge markings stay
         /// clear of the main road.
         /// </summary>
-        private void SeparateOverlappingBranches(HashSet<string> moved)
+        private void SeparateOverlappingBranches(List<BranchLayout> layouts, HashSet<string> moved)
         {
             const double seamMargin = 0.20;
 
@@ -987,36 +991,8 @@ public static class NetworkCompiler
                 return (bestClosest, bestDir);
             }
 
-            foreach (var g in _nodes.Values)
+            foreach (var (trunk, branches, atStart) in layouts)
             {
-                if (g.Node!.Control is NodeControl.Roundabout or NodeControl.Boundary
-                    || g.Incoming.Concat(g.Outgoing).Any(l => l.OppositeLinkId is not null))
-                {
-                    continue;
-                }
-
-                List<Link> branches;
-                Link trunk;
-                bool atStart;
-                if (g.Incoming.Count == 1 && g.Outgoing.Count >= 2)
-                {
-                    trunk = g.Incoming[0];
-                    var dir = Polyline.Direction(trunk.Geometry, atEnd: true);
-                    branches = g.Outgoing.OrderByDescending(o => Polyline.SignedAngle(dir, Polyline.Direction(o.Geometry, atEnd: false))).ToList();
-                    atStart = true;
-                }
-                else if (g.Outgoing.Count == 1 && g.Incoming.Count >= 2)
-                {
-                    trunk = g.Outgoing[0];
-                    var dir = Polyline.Direction(trunk.Geometry, atEnd: false);
-                    branches = g.Incoming.OrderByDescending(i => Polyline.SignedAngle(Polyline.Direction(i.Geometry, atEnd: true), dir)).ToList();
-                    atStart = false;
-                }
-                else
-                {
-                    continue;
-                }
-
                 for (var b = 0; b < branches.Count - 1; b++)
                 {
                     var left = branches[b];
@@ -1169,6 +1145,8 @@ public static class NetworkCompiler
             return Polyline.Bezier(start, rawDirA, end, rawDirB);
         }
 
+        private sealed record BranchLayout(Link Trunk, List<Link> Branches, bool AtStart);
+
         /// <summary>Length over which a fork or merge branch eases from the flush edge to its own centreline.</summary>
         private const double BranchTaperMetres = 60;
 
@@ -1178,7 +1156,7 @@ public static class NetworkCompiler
         /// the lanes going on jumped sideways. The leftmost branch keeps its left edge flush with the road it leaves
         /// or joins, the rightmost branch its right edge.
         /// </summary>
-        private Dictionary<(Link Link, bool AtStart), double> BranchShifts()
+        private Dictionary<(Link Link, bool AtStart), double> BranchShifts(List<BranchLayout> layouts)
         {
             var shifts = new Dictionary<(Link, bool), double>();
             foreach (var g in _nodes.Values)
@@ -1194,6 +1172,7 @@ public static class NetworkCompiler
                     var dir = Polyline.Direction(trunk.Geometry, atEnd: true);
                     // Branches left to right: the more a branch turns right, the further right it lies.
                     var branches = g.Outgoing.OrderByDescending(o => Polyline.SignedAngle(dir, Polyline.Direction(o.Geometry, atEnd: false))).ToList();
+                    layouts.Add(new BranchLayout(trunk, branches, true));
                     shifts[(branches[0], true)] = -(trunk.TotalWidth - branches[0].TotalWidth) / 2;
                     shifts[(branches[^1], true)] = (trunk.TotalWidth - branches[^1].TotalWidth) / 2;
                 }
@@ -1203,6 +1182,7 @@ public static class NetworkCompiler
                     var dir = Polyline.Direction(trunk.Geometry, atEnd: false);
                     // A road joining from the right turns right into the trunk (left to right: decreasing turn).
                     var branches = g.Incoming.OrderByDescending(i => Polyline.SignedAngle(Polyline.Direction(i.Geometry, atEnd: true), dir)).ToList();
+                    layouts.Add(new BranchLayout(trunk, branches, false));
                     shifts[(branches[0], false)] = -(trunk.TotalWidth - branches[0].TotalWidth) / 2;
                     shifts[(branches[^1], false)] = (trunk.TotalWidth - branches[^1].TotalWidth) / 2;
                 }

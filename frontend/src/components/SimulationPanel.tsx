@@ -39,7 +39,7 @@ export interface SimulationPanelProps {
   onSettings: (settings: SimulationSettings) => void;
 }
 
-const SPEEDS = [1, 2, 5, 10, 20, 50, 100];
+const SPEEDS = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
 
 export function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

@@ -23,6 +23,13 @@ const base = (over: Partial<SimulationPanelProps> = {}): SimulationPanelProps =>
 });
 
 describe('SimulationPanel', () => {
+  it.each([0.25, 0.5])('passes fractional playback speed %s to the worker controls', (speed) => {
+    const props = base();
+    render(<Playback {...props} />);
+    fireEvent.change(screen.getByLabelText('Speed'), { target: { value: String(speed) } });
+    expect(props.onSpeed).toHaveBeenCalledWith(speed);
+  });
+
   it('formats the clock', () => {
     expect(formatClock(3725)).toBe('1:02:05');
     expect(formatClock(-5)).toBe('0:00:00');

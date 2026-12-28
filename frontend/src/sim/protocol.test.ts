@@ -15,6 +15,10 @@ describe('unpackSnapshot', () => {
 });
 
 describe('stepsFor', () => {
+  it.each([0.25, 0.5])('runs at %s times real time', (factor) => {
+    expect(stepsFor(2000, 0.1, factor).steps).toBe(20 * factor);
+  });
+
   it('converts wall-clock time into fixed steps at real time', () => {
     expect(stepsFor(1000, 0.1, 1)).toEqual({ steps: 10, carry: expect.closeTo(0, 9) });
   });

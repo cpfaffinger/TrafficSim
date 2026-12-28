@@ -1,7 +1,6 @@
 /// <reference lib="webworker" />
 // Network simulation worker (#47): owns a sim-core NetworkSim and advances it in fixed steps.
-import init, { builtinRoadClassProfilesJson, NetworkSim } from '../generated/sim-core/trafficsim_sim_core.js';
-import { scaleDemand } from './demandScale';
+import init, { NetworkSim } from '../generated/sim-core/trafficsim_sim_core.js';
 import { stepsFor } from './protocol';
 import {
   NETWORK_SNAPSHOT_STRIDE,
@@ -56,6 +55,7 @@ function postFrame(forceStats = false): void {
   const smartSignals = withStats ? (JSON.parse(sim.smartSignalsJson()) as SmartSignalTelemetry[]) : undefined;
   const simLog = withStats ? (JSON.parse(sim.simLogJson()) as SimLogEntry[]) : undefined;
   const checksum = withStats ? sim.stateChecksum() : undefined;
+  const demandFactor = sim.currentDemandFactor;
   const vehicles = snapshot.length / NETWORK_SNAPSHOT_STRIDE;
   const pedestrians = hasCrossings ? sim.pedestrianSnapshot() : undefined;
   const vehicle = watched === null ? undefined : (JSON.parse(sim.vehicleJson(watched)) as VehicleInfo | null);
@@ -67,13 +67,13 @@ function postFrame(forceStats = false): void {
     }
     shared.publish(snapshot);
     post(
-      { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot: null, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum },
+      { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot: null, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum, demandFactor },
       [signals.buffer, ...extra],
     );
     return;
   }
   post(
-    { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum },
+    { type: 'frame', time: sim.time, timeOfDay: sim.timeOfDay, snapshot, vehicles, signals, stats, pedestrians, vehicle, smartSignals, simLog, checksum, demandFactor },
     [snapshot.buffer, signals.buffer, ...extra],
   );
 }
@@ -106,9 +106,12 @@ self.onmessage = async (event: MessageEvent<ToNetworkWorker>) => {
         const { packageJson, configJson, seed } = message.settings;
         const config = JSON.parse(configJson || '{}') as Record<string, unknown>;
         const scale = typeof config.demandScale === 'number' ? config.demandScale : 1;
+        const cycleProfile = config.demandCycleProfile ?? null;
         delete config.demandScale;
-        const resolved = scaleDemand(config, scale, JSON.parse(builtinRoadClassProfilesJson()) as Record<string, { volumePerLane: number }>);
-        sim = new NetworkSim(packageJson, JSON.stringify(resolved), BigInt(Math.max(0, Math.floor(seed))));
+        delete config.demandCycleProfile;
+        sim = new NetworkSim(packageJson, JSON.stringify(config), BigInt(Math.max(0, Math.floor(seed))));
+        if (Math.abs(scale - 1) > 1e-9) sim.setDemandScale(scale);
+        if (cycleProfile) sim.setDemandCycleJson(JSON.stringify(cycleProfile));
         sentBuckets = 0;
         carry = 0;
         watched = null;
@@ -134,6 +137,14 @@ self.onmessage = async (event: MessageEvent<ToNetworkWorker>) => {
         break;
       case 'demand':
         sim?.setDemand(message.node, message.vehiclesPerHour);
+        break;
+      case 'demandScale':
+        sim?.setDemandScale(message.scale);
+        postFrame(true);
+        break;
+      case 'demandCycle':
+        sim?.setDemandCycleJson(message.profileJson ?? '');
+        postFrame(true);
         break;
       case 'results': {
         if (!sim) break;

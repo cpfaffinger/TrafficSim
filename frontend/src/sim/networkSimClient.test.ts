@@ -28,11 +28,13 @@ describe('NetworkSimClient', () => {
     client.play();
     client.setSpeed(4);
     client.setDemand('n1', 600);
+    client.setDemandScale(1.5);
+    client.setDemandCycle('{"interval":3600,"factors":[0.1]}');
     client.pause();
     worker.onmessage?.({ data: { type: 'ready', timeStep: 0.1, signalGroupIds: [], entries: ['n1'] } } as unknown as MessageEvent<FromNetworkWorker>);
     worker.onerror?.({ message: '' } as ErrorEvent);
 
-    expect(worker.sent.map((m) => m.type)).toEqual(['init', 'play', 'speed', 'demand', 'pause']);
+    expect(worker.sent.map((m) => m.type)).toEqual(['init', 'play', 'speed', 'demand', 'demandScale', 'demandCycle', 'pause']);
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'ready' }));
     expect(listener).toHaveBeenCalledWith({ type: 'error', message: 'Simulation worker failed' });
 

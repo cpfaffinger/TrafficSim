@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { SimulationSettings } from '../components/SimulationPanel';
+import { cycleToTimeProfile } from '../lib/demandCycle';
 import type { NetworkPackage } from '../network/types';
 import type { NetworkScene } from '../scene/NetworkScene';
 import { buildConfig, NETWORK_SNAPSHOT_STRIDE, type DebugKind, type SimLogEntry, type SimStats, type SmartSignalTelemetry, type VehicleInfo } from '../sim/networkProtocol';
@@ -31,12 +32,24 @@ export function useNetworkSimulation(
   const [smartSignals, setSmartSignals] = useState<SmartSignalTelemetry[]>([]);
   const [simLog, setSimLog] = useState<SimLogEntry[]>([]);
   const [checksum, setChecksum] = useState<string | null>(null);
+  const [demandFactor, setDemandFactor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Watched vehicle (#125): its latest state; `left` once it reached its destination. */
   const [vehicle, setVehicle] = useState<{ info: VehicleInfo; left: boolean } | null>(null);
   const [generation, setGeneration] = useState(0);
   const speedRef = useRef(speed);
   speedRef.current = speed;
+
+  // Live-editable demand parameters: changing these NEVER restarts the running simulation.
+  const demandScale = settings.demandScale;
+  const demandCycle = settings.demandCycle;
+  const demandCycleJson = useMemo(() => {
+    const profile = cycleToTimeProfile(demandCycle);
+    return profile ? JSON.stringify(profile) : null;
+  }, [demandCycle]);
+  const liveDemandRef = useRef({ demandScale, demandCycle, demandCycleJson });
+  liveDemandRef.current = { demandScale, demandCycle, demandCycleJson };
+  const appliedLiveRef = useRef<{ scale: number; cycleJson: string | null }>({ scale: demandScale, cycleJson: demandCycleJson });
 
   useEffect(() => {
     if (!pkg) return;
@@ -51,6 +64,7 @@ export function useNetworkSimulation(
     setSmartSignals([]);
     setSimLog([]);
     setChecksum(null);
+    setDemandFactor(null);
     setError(null);
     setVehicle(null);
     sceneRef.current?.clearSimulation();
@@ -78,6 +92,7 @@ export function useNetworkSimulation(
           }
           if (message.simLog) setSimLog(message.simLog);
           if (message.checksum) setChecksum(message.checksum);
+          if (message.demandFactor !== undefined) setDemandFactor(message.demandFactor);
           if (message.vehicle !== undefined) {
             const info = message.vehicle;
             setVehicle((v) => (info ? { info, left: false } : v ? { info: v.info, left: true } : null));
@@ -97,15 +112,19 @@ export function useNetworkSimulation(
       }
     });
     client.setSpeed(speedRef.current);
+    const live = liveDemandRef.current;
+    appliedLiveRef.current = { scale: live.demandScale, cycleJson: live.demandCycleJson };
     client.init({
       packageJson: JSON.stringify(pkg),
       configJson: buildConfig(
         {
-          demandScale: settings.demandScale,
+          demandScale: live.demandScale,
+          demandCycle: live.demandCycle,
           truckShare: settings.truckShare,
           heterogeneity: 0.1,
           signalMode: settings.signalMode,
           priorityBias: settings.priorityBias,
+          startTimeOfDay: settings.startTimeOfDay,
         },
         demandKey ? (JSON.parse(demandKey) as unknown) : undefined,
       ),
@@ -116,8 +135,25 @@ export function useNetworkSimulation(
       client.dispose();
       clientRef.current = null;
     };
-    // Restart on a new package, new settings or an explicit restart.
-  }, [pkg, settings.demandScale, settings.truckShare, settings.seed, settings.signalMode, settings.priorityBias, generation, sceneRef, demandKey]);
+    // Restart on a new package, structural settings or an explicit restart — NOT on live demand changes.
+  }, [pkg, settings.truckShare, settings.seed, settings.signalMode, settings.priorityBias, settings.startTimeOfDay, generation, sceneRef, demandKey]);
+
+  // Push live global demand scale updates directly to the running worker without resetting the run.
+  useEffect(() => {
+    if (!ready || !clientRef.current) return;
+    if (appliedLiveRef.current.scale === demandScale) return;
+    appliedLiveRef.current.scale = demandScale;
+    const clamped = Math.min(500, Math.max(0, Number.isFinite(demandScale) ? demandScale : 0)) / 100;
+    clientRef.current.setDemandScale(clamped);
+  }, [ready, demandScale]);
+
+  // Push live 24h dynamic demand-cycle updates directly to the running worker without resetting the run.
+  useEffect(() => {
+    if (!ready || !clientRef.current) return;
+    if (appliedLiveRef.current.cycleJson === demandCycleJson) return;
+    appliedLiveRef.current.cycleJson = demandCycleJson;
+    clientRef.current.setDemandCycle(demandCycleJson);
+  }, [ready, demandCycleJson]);
 
   const play = useCallback(() => {
     clientRef.current?.play();
@@ -156,6 +192,7 @@ export function useNetworkSimulation(
     smartSignals,
     simLog,
     checksum,
+    demandFactor,
     error,
     play,
     pause,

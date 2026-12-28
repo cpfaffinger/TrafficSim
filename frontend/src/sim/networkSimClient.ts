@@ -51,6 +51,16 @@ export class NetworkSimClient {
     this.worker.postMessage({ type: 'demand', node, vehiclesPerHour });
   }
 
+  /** Adjusts the global demand scale live (0.0–5.0) without resetting the simulation. */
+  setDemandScale(scale: number): void {
+    this.worker.postMessage({ type: 'demandScale', scale });
+  }
+
+  /** Sets or clears a live 24h dynamic demand cycle without resetting the simulation. */
+  setDemandCycle(profileJson: string | null): void {
+    this.worker.postMessage({ type: 'demandCycle', profileJson });
+  }
+
   /** Frames carry this vehicle's state from now on (null stops it, #125). */
   watchVehicle(vehicle: number | null): void {
     this.worker.postMessage({ type: 'watch', vehicle });

@@ -1520,3 +1520,178 @@ summary { cursor: pointer; }
     font-size: 26px;
   }
 }
+
+/* Live demand level & 24h dynamic demand cycle editor */
+.demand-cycle-box {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.demand-cycle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.demand-cycle-head h2 {
+  margin: 0;
+}
+
+.live-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+
+.demand-live-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.demand-live-summary strong {
+  color: var(--text);
+}
+
+.demand-scale-slider {
+  width: 100%;
+  margin: 0;
+}
+
+.demand-cycle-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.demand-cycle-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.demand-cycle-presets label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.demand-cycle-presets select {
+  flex: 1;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.demand-cycle-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 75%, var(--panel));
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.demand-cycle-hint {
+  margin: -4px 0 0;
+  font-size: 11px;
+}
+
+.demand-block-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.demand-block {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.demand-block.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+
+.demand-block-start {
+  min-width: 38px;
+  font-weight: 600;
+}
+
+.demand-block-dash {
+  color: var(--muted);
+}
+
+.demand-block select {
+  padding: 2px 4px;
+  font-size: 12px;
+}
+
+.demand-block-pct {
+  width: 52px !important;
+  margin-left: auto;
+  padding: 2px 5px !important;
+  font-size: 12px !important;
+  text-align: right;
+}
+
+.demand-block-unit {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.demand-block-btn {
+  width: 24px;
+  height: 24px;
+  min-height: 24px !important;
+  padding: 0 !important;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.start-time-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.start-time-controls input[type='time'] {
+  width: auto;
+  padding: 5px 6px;
+}
+
+.start-time-preset {
+  padding: 5px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}

@@ -46,6 +46,26 @@ describe('config and entries', () => {
     expect(smart.signalControl).toMatchObject({ actuated: true, mode: 'smart', priorityBias: 1.4 });
     const fixed = JSON.parse(buildConfig({ demandScale: 100, truckShare: 0.1, heterogeneity: 0.1, signalMode: 'fixed' }));
     expect(fixed.signalControl).toBeUndefined();
+
+    const withCycle = JSON.parse(
+      buildConfig({
+        demandScale: 100,
+        truckShare: 0.1,
+        heterogeneity: 0.1,
+        startTimeOfDay: 0,
+        demandCycle: {
+          enabled: true,
+          blocks: [
+            { startHour: 0, endHour: 6, percent: 10 },
+            { startHour: 6, endHour: 24, percent: 80 },
+          ],
+        },
+      }),
+    );
+    expect(withCycle.startTimeOfDay).toBe(0);
+    expect(withCycle.demandCycleProfile.interval).toBe(1800);
+    expect(withCycle.demandCycleProfile.factors[0]).toBe(0.1);
+    expect(withCycle.demandCycleProfile.factors[12]).toBe(0.8);
   });
 
   it('finds boundary entry nodes', () => {

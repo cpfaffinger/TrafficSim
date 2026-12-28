@@ -1,4 +1,5 @@
 /** Message protocol between the UI thread and the network simulation worker (#47). */
+import { cycleToTimeProfile, type DemandCycle } from '../lib/demandCycle';
 
 export interface NetworkSimSettings {
   /** Network package v1 as JSON text. */
@@ -14,6 +15,10 @@ export type ToNetworkWorker =
   | { type: 'pause' }
   | { type: 'speed'; factor: number }
   | { type: 'demand'; node: string; vehiclesPerHour: number }
+  /** Live global demand scale (0.0–5.0) without resetting the simulation. */
+  | { type: 'demandScale'; scale: number }
+  /** Live 24h dynamic demand cycle (`TimeProfile` JSON, or null to revert to road-class/scenario curves). */
+  | { type: 'demandCycle'; profileJson: string | null }
   /** Requests the run results (summary + all retained lane-cell buckets) for saving (#61, #73). */
   | { type: 'results' }
   /** Frames carry this vehicle's `VehicleInfo` from now on (null stops it, #125). */
@@ -79,7 +84,7 @@ export interface SmartSignalTelemetry {
   detectors: DetectorTelemetry[];
 }
 
-export type SimLogKind = 'signalSwitch' | 'spillbackAlert' | 'forcedEntry' | 'stuckRemoved' | 'stranded';
+export type SimLogKind = 'signalSwitch' | 'spillbackAlert' | 'forcedEntry' | 'stuckRemoved' | 'stranded' | 'demandChanged';
 
 export interface SimLogEntry {
   seq: number;
@@ -174,6 +179,8 @@ export interface NetworkFrame {
   simLog?: SimLogEntry[];
   /** Current state checksum hex (sent alongside stats frames for reproducibility). */
   checksum?: string;
+  /** Current effective demand factor at `timeOfDay` (cycle/curve × global scale). */
+  demandFactor?: number;
 }
 
 export type FromNetworkWorker =
@@ -265,6 +272,8 @@ export function buildConfig(
     heterogeneity: number;
     signalMode?: SignalControlMode;
     priorityBias?: number;
+    demandCycle?: DemandCycle;
+    startTimeOfDay?: number | null;
   },
   scenarioDemand?: unknown,
 ): string {
@@ -276,6 +285,13 @@ export function buildConfig(
     base.heterogeneity = clamp(options.heterogeneity, 0, 0.5);
   }
   base.demandScale = clamp(options.demandScale, 0, 500) / 100;
+  if (typeof options.startTimeOfDay === 'number' && Number.isFinite(options.startTimeOfDay)) {
+    base.startTimeOfDay = clamp(Math.floor(options.startTimeOfDay), 0, 86_399);
+  }
+  const cycleProfile = cycleToTimeProfile(options.demandCycle);
+  if (cycleProfile) {
+    base.demandCycleProfile = cycleProfile;
+  }
   if (options.signalMode && options.signalMode !== 'fixed') {
     const existing =
       base.signalControl && typeof base.signalControl === 'object' && !Array.isArray(base.signalControl)

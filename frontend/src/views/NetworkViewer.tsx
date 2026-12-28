@@ -16,6 +16,7 @@ import { SceneCameraPad } from '../components/SceneCameraPad';
 import { SceneCompass } from '../components/SceneCompass';
 import { SceneCredit } from '../components/SceneCredit';
 import { DriverHud } from '../components/DriverHud';
+import { defaultDemandCycle } from '../lib/demandCycle';
 import type { DriverTelemetry } from '../lib/driverView';
 import { DrawRoadPanel } from '../editor/components/DrawRoadPanel';
 import { EditorPanel } from '../editor/components/EditorPanel';
@@ -94,6 +95,8 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const [showSmartSignals, setShowSmartSignals] = useState(true);
   const [simSettings, setSimSettings] = useState<SimulationSettings>({
     demandScale: 100,
+    demandCycle: defaultDemandCycle(),
+    startTimeOfDay: 7 * 3600,
     truckShare: 0.08,
     seed: 1,
     signalMode: 'smart',
@@ -206,8 +209,9 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const { requestResults, watchVehicle, requestDebug } = sim;
 
   // Vehicle inspector (#125): the worker reports the watched vehicle with every stats frame. A new
-  // run (restart, other package or settings) has other vehicles: the selection ends.
-  const run = `${sim.generation}:${pkg?.baselineId ?? ''}:${simSettings.seed}:${simSettings.demandScale}:${simSettings.truckShare}:${simSettings.signalMode ?? 'smart'}:${simSettings.priorityBias ?? 1.25}`;
+  // run (restart, other package or structural settings) has other vehicles: the selection ends.
+  // Live demand adjustments do NOT restart the run and preserve the selected/driven vehicle.
+  const run = `${sim.generation}:${pkg?.baselineId ?? ''}:${simSettings.seed}:${simSettings.truckShare}:${simSettings.signalMode ?? 'smart'}:${simSettings.priorityBias ?? 1.25}:${simSettings.startTimeOfDay ?? 25200}`;
   const [selectedRun, setSelectedRun] = useState(run);
   if (selectedRun !== run) {
     setSelectedRun(run);
@@ -508,6 +512,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
                 settings={simSettings}
                 stats={sim.stats}
                 timeOfDay={sim.timeOfDay}
+                demandFactor={sim.demandFactor}
                 scenarioName={demandScenario?.name ?? null}
                 vehicles={sim.vehicles}
                 onSettings={setSimSettings}

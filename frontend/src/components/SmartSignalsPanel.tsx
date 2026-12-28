@@ -65,6 +65,14 @@ export function formatLogEntry(entry: SimLogEntry): string {
       return `veh #${String(d.vehicle ?? '?')} removed stuck at ${String(d.segment ?? '?')}`;
     case 'stranded':
       return `veh #${String(d.vehicle ?? '?')} stranded at ${String(d.segment ?? '?')}`;
+    case 'demandChanged': {
+      const eff = typeof d.effectiveFactor === 'number' ? `${Math.round(d.effectiveFactor * 100)}%` : '?';
+      if (d.kind === 'scale') {
+        const sc = typeof d.scale === 'number' ? `${Math.round(d.scale * 100)}%` : '?';
+        return `live demand scale → ${sc} (eff ${eff})`;
+      }
+      return `live 24h demand cycle ${d.active ? 'updated' : 'disabled'} (eff ${eff})`;
+    }
   }
 }
 

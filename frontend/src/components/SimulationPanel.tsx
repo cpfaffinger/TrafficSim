@@ -1,8 +1,14 @@
+import { defaultDemandCycle, formatClockHHMM, parseClockHHMM, type DemandCycle } from '../lib/demandCycle';
 import type { SignalControlMode, SimStats } from '../sim/networkProtocol';
+import { DemandCycleEditor } from './DemandCycleEditor';
 
 export interface SimulationSettings {
-  /** Demand level in percent of the scenario / road-class profiles (#115). */
+  /** Global live demand level in percent (adjusts without restarting the simulation). */
   demandScale: number;
+  /** Optional live 24h dynamic demand cycle (adjusts without restarting the simulation). */
+  demandCycle?: DemandCycle;
+  /** Simulated start time of day in seconds since midnight (e.g. 0 = 00:00, 25200 = 07:00). */
+  startTimeOfDay?: number;
   truckShare: number;
   seed: number;
   /** Traffic signal control strategy (`smart` adaptive sensors, `actuated`, or `fixed`). */
@@ -20,6 +26,8 @@ export interface SimulationPanelProps {
   time: number;
   /** Time of day in seconds, when known. */
   timeOfDay?: number | null;
+  /** Live effective demand factor from sim-core (cycle/curve × global scale). */
+  demandFactor?: number | null;
   /** Name of the scenario whose demand is simulated, if any. */
   scenarioName?: string | null;
   vehicles: number;
@@ -31,7 +39,7 @@ export interface SimulationPanelProps {
   onSettings: (settings: SimulationSettings) => void;
 }
 
-const SPEEDS = [1, 2, 5, 10, 20];
+const SPEEDS = [1, 2, 5, 10, 20, 50, 100];
 
 export function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -74,8 +82,12 @@ export function Playback(props: Pick<SimulationPanelProps, 'running' | 'ready' |
   );
 }
 
-export function SimulationPanel(props: Pick<SimulationPanelProps, 'settings' | 'stats' | 'timeOfDay' | 'scenarioName' | 'vehicles' | 'onSettings'>) {
+export function SimulationPanel(
+  props: Pick<SimulationPanelProps, 'settings' | 'stats' | 'timeOfDay' | 'demandFactor' | 'scenarioName' | 'vehicles' | 'onSettings'>,
+) {
   const { settings, stats } = props;
+  const cycle = settings.demandCycle ?? defaultDemandCycle();
+  const startTime = settings.startTimeOfDay ?? 7 * 3600;
   return (
     <section className="sim-panel" aria-label="Simulation">
       <h2>Live statistics</h2>
@@ -112,19 +124,40 @@ export function SimulationPanel(props: Pick<SimulationPanelProps, 'settings' | '
           </>
         )}
       </dl>
+
+      <DemandCycleEditor
+        demandScale={settings.demandScale}
+        cycle={cycle}
+        timeOfDay={props.timeOfDay ?? null}
+        effectiveFactor={props.demandFactor ?? null}
+        onDemandScale={(demandScale) => props.onSettings({ ...settings, demandScale })}
+        onCycle={(demandCycle) => props.onSettings({ ...settings, demandCycle })}
+      />
+
       <h2>Simulation settings</h2>
       <p className="muted small">Changing these values restarts the simulation.</p>
       <div className="sim-settings">
         <label>
-          Demand level (%)
-          <input
-            type="number"
-            min={0}
-            max={500}
-            step={10}
-            value={settings.demandScale}
-            onChange={(e) => props.onSettings({ ...settings, demandScale: Number(e.target.value) })}
-          />
+          Start time
+          <div className="start-time-controls">
+            <input
+              type="time"
+              aria-label="Start time"
+              value={formatClockHHMM(startTime)}
+              onChange={(e) => {
+                const parsed = parseClockHHMM(e.target.value);
+                if (parsed !== null) props.onSettings({ ...settings, startTimeOfDay: parsed });
+              }}
+            />
+            <button
+              type="button"
+              className="start-time-preset"
+              title="Start at midnight (00:00) for a full-day run"
+              onClick={() => props.onSettings({ ...settings, startTimeOfDay: 0 })}
+            >
+              00:00
+            </button>
+          </div>
         </label>
         <label>
           Truck share (%)
@@ -166,7 +199,11 @@ export function SimulationPanel(props: Pick<SimulationPanelProps, 'settings' | '
         )}
       </div>
       <p className="muted sim-demand-source">
-        {props.scenarioName ? `Demand: scenario “${props.scenarioName}”` : 'Demand from road-class profiles'}
+        {cycle.enabled
+          ? 'Demand: custom 24h dynamic cycle'
+          : props.scenarioName
+            ? `Demand: scenario “${props.scenarioName}”`
+            : 'Demand from road-class profiles'}
       </p>
     </section>
   );

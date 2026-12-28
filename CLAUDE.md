@@ -23,9 +23,12 @@ Read first: [docs/concept.md](docs/concept.md), [docs/constraints.md](docs/const
 
 - English everywhere. Conventional Commits. Small commits pushed to `main`, referencing issues
   (`Closes #n`); a push deploys nothing by itself.
+- After every completed task with green tests, lint, and builds: commit, push to `main`, and deploy
+  to `oracle0` (`trafficsim.gleesh.net`) as in [deploy/oracle0](deploy/oracle0/README.md), then
+  verify `/readyz`.
+- Keep `CLAUDE.md` and `AGENTS.md` synchronized whenever either file changes.
 - There is one installation, `trafficsim.gleesh.net` on oracle0: production and development at once,
-  rolling from `main`. No staging. Roll out green commits as in [deploy/oracle0](deploy/oracle0/README.md)
-  and treat its data as production data.
+  rolling from `main`. No staging. Treat its data as production data.
 - TDD for logic; no real network calls in tests; fixtures under `tests/**/Fixtures`.
 - Provider DTOs stay `internal` inside their adapter; map to canonical domain types.
 - The sim core has no I/O, no wall clock, no global RNG; determinism per seed is tested.

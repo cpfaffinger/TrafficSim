@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { beaconSummary, fillColor, tailSlice } from './SmartSignalLayer';
+import { beaconSummary, fillColor, SmartSignalLayer, tailSlice } from './SmartSignalLayer';
 import type { SmartSignalTelemetry } from '../sim/networkProtocol';
 
 const sampleCtrl = (over: Partial<SmartSignalTelemetry> = {}): SmartSignalTelemetry => ({
@@ -66,5 +68,18 @@ describe('SmartSignalLayer helpers', () => {
     expect(beaconSummary(sampleCtrl())).toMatchObject({ title: 'MAIN · REST', subtitle: 'SMART · T 82%', fillPeak: 82 });
     expect(beaconSummary(sampleCtrl({ phaseRole: 'turn', estimatedSwitchIn: 3.4 }))).toMatchObject({ title: 'TURN · → 4s' });
     expect(beaconSummary(sampleCtrl({ stage: 'amber', estimatedSwitchIn: 1.6 }))).toMatchObject({ title: 'AMB 2s', accent: '#f59e0b' });
+  });
+
+  it('depth-tests beacon sprites so foreground buildings occlude them', () => {
+    const layer = new SmartSignalLayer();
+    layer.update([sampleCtrl()]);
+    const sprites: THREE.Sprite[] = [];
+    layer.group.traverse((obj) => {
+      if (obj instanceof THREE.Sprite) sprites.push(obj);
+    });
+    expect(sprites).toHaveLength(1);
+    expect(sprites[0]!.material.depthTest).toBe(true);
+    expect(sprites[0]!.material.depthWrite).toBe(false);
+    layer.dispose();
   });
 });

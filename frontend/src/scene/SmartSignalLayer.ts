@@ -223,9 +223,14 @@ export class SmartSignalLayer {
         canvas.height = 100;
         const texture = new THREE.CanvasTexture(canvas);
         texture.colorSpace = THREE.SRGBColorSpace;
-        const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+        const material = new THREE.SpriteMaterial({
+          map: texture,
+          transparent: true,
+          depthTest: true,
+          depthWrite: false,
+        });
         const sprite = new THREE.Sprite(material);
-        sprite.renderOrder = 25;
+        sprite.renderOrder = 12;
         sprite.scale.set(22, 8.6, 1);
         this.beaconsGroup.add(sprite);
         entry = { sprite, canvas, texture, key: '' };

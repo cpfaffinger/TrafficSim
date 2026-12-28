@@ -17,6 +17,16 @@ const named: NetworkSummary = {
 const unnamed: NetworkSummary = { ...named, id: 'b', name: null, polygon: [[16.36, 48.19], [16.38, 48.19], [16.37, 48.21]] };
 
 describe('RecentNetworks (#114)', () => {
+  it('shows a stable version for current imports and flags only outdated engines', () => {
+    render(<RecentNetworks networks={[
+      { ...named, importVersion: 'ABCDEF0123', currentImportVersion: 'ABCDEF0123', needsReimport: false },
+      { ...unnamed, importVersion: 'previous', currentImportVersion: 'ABCDEF0123', needsReimport: true },
+    ]} disabled={false} onLoad={vi.fn()} onReimport={vi.fn()} />);
+    expect(screen.getByText('Engine ABCDEF01')).toBeTruthy();
+    expect(screen.getAllByText('Reimport available')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Reimport / })).toHaveLength(2);
+  });
+
   it('shows names, loads, renames and deletes with confirmation', () => {
     const onLoad = vi.fn();
     const onRename = vi.fn();

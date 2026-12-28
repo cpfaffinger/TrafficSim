@@ -83,7 +83,16 @@ public sealed partial class NetworkImportService(
         StartAsync(requested, name, RoadSelection.All, cancellationToken);
 
     /// <summary>Starts an import that keeps only the selected road classes (#131).</summary>
-    public async Task<ImportJob> StartAsync(GeoPolygon requested, string? name, RoadSelection roads, CancellationToken cancellationToken)
+    public Task<ImportJob> StartAsync(GeoPolygon requested, string? name, RoadSelection roads, CancellationToken cancellationToken) =>
+        StartCoreAsync(requested, name, roads, true, cancellationToken);
+
+    public async Task<ImportJob?> ReimportAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var original = await baselines.GetAsync(id, cancellationToken).ConfigureAwait(false);
+        return original is null ? null : await StartCoreAsync(original.Shape, original.Name, original.Roads, false, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ImportJob> StartCoreAsync(GeoPolygon requested, string? name, RoadSelection roads, bool reuse, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(requested);
         name = CleanName(name);
@@ -103,7 +112,14 @@ public sealed partial class NetworkImportService(
         }
 
         var now = time.GetUtcNow();
-        var existing = await baselines.FindRecentAsync(area, polygon, roads, now - ReuseWindow, cancellationToken).ConfigureAwait(false);
+        var existing = reuse
+            ? await baselines.FindRecentAsync(area, polygon, roads, now - ReuseWindow, cancellationToken).ConfigureAwait(false)
+            : null;
+        if (existing?.NeedsReimport == true)
+        {
+            existing = null;
+        }
+
         var job = existing is null
             ? new ImportJob(Guid.NewGuid(), area, ImportStatus.Queued, null, null, now, now, polygon, name, roads)
             : new ImportJob(Guid.NewGuid(), area, ImportStatus.Completed, existing.Id, null, now, now, polygon, name, roads);
@@ -152,7 +168,7 @@ public sealed partial class NetworkImportService(
             var (generated, summary) = ScenarioGenerator.Generate(package, pois, job.Shape.AreaSquareKilometers);
             var analysis = JsonSerializer.Serialize(summary, ScenarioService.JsonOptions);
 
-            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis, job.Roads);
+            var info = new NetworkBaselineInfo(baselineId, job.Area, time.GetUtcNow(), answer.Provider, answer.Value.DataTimestamp, package.Stats, attribution, job.Polygon, job.Name, analysis, job.Roads, NetworkBaselineInfo.CurrentImportVersion);
             await baselines.SaveAsync(info, NetworkPackageWriter.SerializeGzip(package), OsmDataCodec.Encode(answer.Value), cancellationToken).ConfigureAwait(false);
             await CreateScenariosAsync(baselineId, generated, cancellationToken).ConfigureAwait(false);
 

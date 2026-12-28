@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GeocodeResponse, GeocodeResult, ImportJob, NetworkSummary, RoadSelection } from '../api/client';
 import { proposeArea, roundBbox } from '../lib/area';
-import { runImport, type ImportPhase } from '../lib/importJob';
+import { runImport, trackImport, type ImportPhase } from '../lib/importJob';
 import { parseNetworkPackage } from '../network/parse';
 import type { BBox, NetworkPackage } from '../network/types';
 import { AreaEditor } from './AreaEditor';
@@ -15,6 +15,7 @@ import { RecentNetworks } from './RecentNetworks';
 export interface ViewerApi {
   geocode(query: string, limit: number, signal?: AbortSignal, lang?: string): Promise<GeocodeResponse>;
   startImport(area: BBox | Ring, signal?: AbortSignal, name?: string, roads?: RoadSelection): Promise<ImportJob>;
+  reimportNetwork?(id: string, signal?: AbortSignal): Promise<ImportJob>;
   getImportJob(jobId: string, signal?: AbortSignal): Promise<ImportJob>;
   getPackage(baselineId: string, signal?: AbortSignal): Promise<unknown>;
   listNetworks(limit: number, signal?: AbortSignal): Promise<NetworkSummary[]>;
@@ -38,7 +39,7 @@ export interface ImportPanelProps {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-const RECENT_LIMIT = 10;
+const RECENT_LIMIT = 100;
 /** Smallest side of a rectangle drawn on the map (about 50 m). */
 const MIN_RECT_DEGREES = 0.0005;
 
@@ -210,6 +211,14 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
     );
   };
 
+  const reimportRecent = (id: string) => {
+    if (!api.reimportNetwork) return;
+    const submit = api.reimportNetwork.bind(api, id);
+    void load((signal) => trackImport(api, submit, {
+      signal, onPhase: setPhase, pollIntervalMs, ...(sleep ? { sleep } : {}),
+    }));
+  };
+
   const renameRecent = (id: string, newName: string) => {
     setError(null);
     void api.renameNetwork?.(id, newName).then(() => refreshRecent(), (e: unknown) => setError(errorMessage(e)));
@@ -313,6 +322,7 @@ export function ImportPanel({ api, onArea, onDraw, onPackage, onGeocoderAttribut
         networks={recent}
         disabled={busy}
         onLoad={loadRecent}
+        {...(api.reimportNetwork ? { onReimport: reimportRecent } : {})}
         {...(api.renameNetwork ? { onRename: renameRecent } : {})}
         {...(api.deleteNetwork ? { onDelete: deleteRecent } : {})}
         confirm={(m) => window.confirm(m)}

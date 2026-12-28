@@ -233,6 +233,18 @@ describe('ImportPanel', () => {
     expect(onDraw).toHaveBeenLastCalledWith(null);
   });
 
+  it('reimports an old baseline by id, polls and opens the new copy', async () => {
+    const reimportNetwork = vi.fn().mockResolvedValue({ jobId: 'j1', status: 'queued', baselineId: null });
+    const api = fakeApi({ reimportNetwork, listNetworks: vi.fn().mockResolvedValue([{ ...recent, needsReimport: true, currentImportVersion: '1234567890' }]) });
+    const props = setup(api);
+    expect(await screen.findByText('Reimport available')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Reimport Unnamed import/ }));
+    await waitFor(() => expect(props.onPackage).toHaveBeenCalled());
+    expect(reimportNetwork).toHaveBeenCalledWith('b-old', expect.any(AbortSignal));
+    expect(api.startImport).not.toHaveBeenCalled();
+    expect(api.getPackage).toHaveBeenCalledWith('b-new', expect.any(AbortSignal));
+  });
+
   it('loads a recent import without importing again', async () => {
     const props = setup();
     fireEvent.click(await screen.findByRole('button', { name: /20 links · 2 signals/ }));

@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using TrafficSim.Domain.Geo;
 
 namespace TrafficSim.Application.Networks;
@@ -14,8 +17,21 @@ public sealed record NetworkBaselineInfo(
     GeoPolygon? Polygon = null,
     string? Name = null,
     string? AnalysisJson = null,
-    TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All)
+    TrafficSim.Domain.Network.Compilation.RoadSelection Roads = TrafficSim.Domain.Network.Compilation.RoadSelection.All,
+    string? ImportVersion = null)
 {
+    public static string CurrentImportVersion { get; } = Fingerprint();
+
+    private static string Fingerprint()
+    {
+        // Sorting removes platform-dependent glob ordering. Only source hashes enter the digest.
+        var inputs = typeof(NetworkBaselineInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a => a.Key == "ImporterInputs").Value!.Split(',');
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(string.Concat(inputs.Order(StringComparer.Ordinal)))));
+    }
+
+    public bool NeedsReimport => ImportVersion != CurrentImportVersion;
+
     /// <summary>The import area as a polygon (the bounds for rectangular imports).</summary>
     public GeoPolygon Shape => Polygon ?? GeoPolygon.FromBoundingBox(Area);
 }

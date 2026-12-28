@@ -16,7 +16,7 @@ public class EfNetworkBaselineStoreTests(PostGisFixture db)
         db.RequireDatabase();
         var area = new BoundingBox(48.2, 16.36, 48.21, 16.375);
         var now = DateTimeOffset.UtcNow;
-        var info = new NetworkBaselineInfo(Guid.NewGuid(), area, now, "overpass", now.AddHours(-1), new PackageStats(1, 2, 3, 4, 5), ["© OSM", "Overpass"]);
+        var info = new NetworkBaselineInfo(Guid.NewGuid(), area, now, "overpass", now.AddHours(-1), new PackageStats(1, 2, 3, 4, 5), ["© OSM", "Overpass"], ImportVersion: NetworkBaselineInfo.CurrentImportVersion);
         byte[] package = [1, 2, 3];
 
         await using (var context = db.CreateContext())
@@ -30,6 +30,8 @@ public class EfNetworkBaselineStoreTests(PostGisFixture db)
         Assert.NotNull(loaded);
         Assert.Equal(area, loaded.Area);
         Assert.Equal(info.Stats, loaded.Stats);
+        Assert.Equal(info.ImportVersion, loaded.ImportVersion);
+        Assert.False(loaded.NeedsReimport);
         Assert.Equal(info.Attribution, loaded.Attribution);
         Assert.Equal(package, await store.GetPackageAsync(info.Id, Ct));
         Assert.Null(await store.GetPackageAsync(Guid.NewGuid(), Ct));

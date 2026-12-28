@@ -26,6 +26,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
             East = a.East,
             CreatedAt = info.CreatedAt,
             Source = info.Source,
+            ImportVersion = info.ImportVersion,
             Name = info.Name,
             Analysis = info.AnalysisJson,
             Roads = info.Roads,
@@ -106,6 +107,7 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         East = b.East,
         CreatedAt = b.CreatedAt,
         Source = b.Source,
+        ImportVersion = b.ImportVersion,
         Name = b.Name,
         Analysis = b.Analysis,
         Roads = b.Roads,
@@ -130,5 +132,6 @@ public sealed class EfNetworkBaselineStore(TrafficSimDbContext db) : INetworkBas
         e.PolygonRing is null ? null : GeoPolygon.Parse(e.PolygonRing),
         e.Name,
         e.Analysis,
-        e.Roads);
+        e.Roads,
+        e.ImportVersion);
 }

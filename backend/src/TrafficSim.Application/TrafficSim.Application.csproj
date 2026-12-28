@@ -8,4 +8,18 @@
   <ItemGroup>
     <InternalsVisibleTo Include="TrafficSim.Application.Tests" />
   </ItemGroup>
+  <!-- Fingerprint generator inputs, independent of commit, absolute paths and build configuration. -->
+  <Target Name="FingerprintImporter" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <ImporterInput Include="../TrafficSim.Domain/Geo/**/*.cs;../TrafficSim.Domain/Osm/**/*.cs;../TrafficSim.Domain/Network/**/*.cs;../TrafficSim.Domain/Activity/**/*.cs" />
+      <ImporterInput Include="Networks/**/*.cs;RoadSources/**/*.cs;Scenarios/ScenarioGenerator.cs" />
+      <ImporterInput Include="../TrafficSim.Providers/Geofabrik/**/*.cs;../TrafficSim.Providers/Overpass/**/*.cs;../TrafficSim.Providers/TerrainTiles/**/*.cs" />
+    </ItemGroup>
+    <GetFileHash Files="@(ImporterInput)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="ImporterHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyMetadata Include="ImporterInputs" Value="@(ImporterHash->'%(FileHash)', ',')" />
+    </ItemGroup>
+  </Target>
 </Project>

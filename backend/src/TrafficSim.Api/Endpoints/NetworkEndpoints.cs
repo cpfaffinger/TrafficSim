@@ -27,13 +27,15 @@ public sealed record ImportJobDto(Guid JobId, string Status, Guid? BaselineId, s
     internal static double[][]? Ring(GeoPolygon? p) => p?.Ring.Select(v => new[] { v.Longitude, v.Latitude }).ToArray();
 }
 
-public sealed record NetworkBaselineDto(Guid Id, double[] Bbox, DateTimeOffset CreatedAt, string Source, DateTimeOffset? OsmTimestamp, PackageStats Stats, IReadOnlyList<string> Attribution, double[][]? Polygon = null, string? Name = null, System.Text.Json.JsonElement? Analysis = null)
+public sealed record NetworkBaselineDto(Guid Id, double[] Bbox, DateTimeOffset CreatedAt, string Source, DateTimeOffset? OsmTimestamp, PackageStats Stats, IReadOnlyList<string> Attribution, double[][]? Polygon = null, string? Name = null, System.Text.Json.JsonElement? Analysis = null,
+    string? ImportVersion = null, string? CurrentImportVersion = null, bool NeedsReimport = false)
 {
     public static NetworkBaselineDto From(NetworkBaselineInfo i)
     {
         ArgumentNullException.ThrowIfNull(i);
         return new(i.Id, ImportJobDto.ToArray(i.Area), i.CreatedAt, i.Source, i.OsmTimestamp, i.Stats, i.Attribution, ImportJobDto.Ring(i.Polygon), i.Name,
-            i.AnalysisJson is null ? null : System.Text.Json.JsonDocument.Parse(i.AnalysisJson).RootElement.Clone());
+            i.AnalysisJson is null ? null : System.Text.Json.JsonDocument.Parse(i.AnalysisJson).RootElement.Clone(),
+            i.ImportVersion, NetworkBaselineInfo.CurrentImportVersion, i.NeedsReimport);
     }
 }
 
@@ -42,6 +44,7 @@ internal static class NetworkEndpoints
     public static RouteGroupBuilder MapNetworkEndpoints(this RouteGroupBuilder group)
     {
         group.MapPost("/networks/import", ImportAsync).WithName("ImportNetwork");
+        group.MapPost("/networks/{id:guid}/reimport", ReimportAsync).WithName("ReimportNetwork");
         group.MapGet("/networks/import/{jobId:guid}", GetJobAsync).WithName("GetImportJob");
         group.MapGet("/networks", ListAsync).WithName("ListNetworks");
         group.MapGet("/networks/{id:guid}", GetAsync).WithName("GetNetwork");
@@ -49,6 +52,20 @@ internal static class NetworkEndpoints
         group.MapPatch("/networks/{id:guid}", RenameAsync).WithName("RenameNetwork");
         group.MapDelete("/networks/{id:guid}", DeleteAsync).WithName("DeleteNetwork");
         return group;
+    }
+
+    internal static async Task<Results<Accepted<ImportJobDto>, NotFound, ProblemHttpResult>> ReimportAsync(
+        Guid id, NetworkImportService service, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var job = await service.ReimportAsync(id, cancellationToken).ConfigureAwait(false);
+            return job is null ? TypedResults.NotFound() : TypedResults.Accepted($"/api/v1/networks/import/{job.Id}", ImportJobDto.From(job));
+        }
+        catch (Exception ex) when (ex is AreaTooLargeException or InvalidImportAreaException)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "Area not importable", detail: ex.Message);
+        }
     }
 
     internal static async Task<Results<Accepted<ImportJobDto>, Ok<ImportJobDto>, ProblemHttpResult>> ImportAsync(

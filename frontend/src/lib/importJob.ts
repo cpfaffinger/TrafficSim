@@ -53,9 +53,13 @@ export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> 
 
 /** Runs an import to completion and resolves with the baseline id. */
 export async function runImport(api: ImportApi, bbox: BBox | Ring, options: RunImportOptions = {}): Promise<string> {
+  return trackImport(api, (signal) => api.startImport(bbox, signal, options.name, options.roads), options);
+}
+
+export async function trackImport(api: ImportApi, submit: (signal?: AbortSignal) => Promise<ImportJob>, options: RunImportOptions): Promise<string> {
   const { onPhase, signal, pollIntervalMs = 1000, timeoutMs = 15 * 60_000, sleep = abortableSleep, now = Date.now } = options;
   onPhase?.('submitting');
-  let job = await api.startImport(bbox, signal, options.name, options.roads);
+  let job = await submit(signal);
   const started = now();
   for (;;) {
     onPhase?.(job.status);

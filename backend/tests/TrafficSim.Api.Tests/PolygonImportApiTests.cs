@@ -38,6 +38,15 @@ public class PolygonImportApiTests : IClassFixture<TrafficSimApiFactory>
         // The same polygon is reused; the bbox of it is a different import.
         var again = await client.PostAsJsonAsync(new Uri("/api/v1/networks/import", UriKind.Relative), new ImportRequest(null, ring), Ct);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.NotNull(info.ImportVersion);
+        Assert.Equal(info.CurrentImportVersion, info.ImportVersion);
+        Assert.False(info.NeedsReimport);
+        var refresh = await client.PostAsync(new Uri($"/api/v1/networks/{info.Id}/reimport", UriKind.Relative), null, Ct);
+        Assert.Equal(HttpStatusCode.Accepted, refresh.StatusCode);
+        var queued = (await refresh.Content.ReadFromJsonAsync<ImportJobDto>(Ct))!;
+        Assert.Equal("queued", queued.Status);
+        Assert.Equal(info.Polygon, queued.Polygon);
+        Assert.Null(queued.BaselineId);
     }
 
     [Theory]

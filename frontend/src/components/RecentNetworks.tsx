@@ -6,6 +6,7 @@ import { ringAreaKm2 } from '../lib/polygonArea';
 export interface RecentNetworksProps {
   networks: NetworkSummary[];
   disabled: boolean;
+  onReimport?: (id: string) => void;
   onLoad: (id: string) => void;
   /** Renames an import (#114); omitted = no rename button. */
   onRename?: (id: string, name: string) => void;
@@ -46,7 +47,7 @@ function DeleteIcon() {
 }
 
 /** Recently imported networks (#34): load, rename and delete (#114). */
-export function RecentNetworks({ networks, disabled, onLoad, onRename, onDelete, confirm = () => true }: RecentNetworksProps) {
+export function RecentNetworks({ networks, disabled, onLoad, onReimport, onRename, onDelete, confirm = () => true }: RecentNetworksProps) {
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   if (networks.length === 0) return null;
 
@@ -58,6 +59,11 @@ export function RecentNetworks({ networks, disabled, onLoad, onRename, onDelete,
   return (
     <section aria-label="Recent imports">
       <h2>Recent imports</h2>
+      {onReimport && (
+        <p className="muted small">
+          Reimport creates a new copy with the same area and road selection. Existing scenarios and runs stay with the original.
+        </p>
+      )}
       <ul className="result-list recent-list">
         {networks.map((n) => {
           const isEditing = editing?.id === n.id;
@@ -91,13 +97,25 @@ export function RecentNetworks({ networks, disabled, onLoad, onRename, onDelete,
                 </form>
               ) : (
                 <>
-                  <button type="button" className="recent-load" onClick={() => onLoad(n.id)} disabled={disabled}>
-                    <span className="result-label">{networkTitle(n)}</span>
-                    <span className="result-category">
-                      {formatKm2(n.polygon ? ringAreaKm2(n.polygon) : bboxAreaKm2(n.bbox))} km²{n.polygon ? ' (custom shape)' : ''} · {n.stats.links} links ·{' '}
-                      {n.stats.signals} signals · {formatDate(n.createdAt)} UTC
-                    </span>
-                  </button>
+                  <div className="recent-details">
+                    <button type="button" className="recent-load" onClick={() => onLoad(n.id)} disabled={disabled}>
+                      <span className="result-label">{networkTitle(n)}</span>
+                      <span className="result-category">
+                        {formatKm2(n.polygon ? ringAreaKm2(n.polygon) : bboxAreaKm2(n.bbox))} km²{n.polygon ? ' (custom shape)' : ''} · {n.stats.links} links ·{' '}
+                        {n.stats.signals} signals · {formatDate(n.createdAt)} UTC
+                      </span>
+                    </button>
+                    {onReimport && (
+                      <div className="recent-version">
+                        <span className={n.needsReimport ? 'engine-changed' : undefined} title={`Imported: ${n.importVersion ?? 'unknown'} · Current: ${n.currentImportVersion ?? 'unknown'}`}>
+                          {n.needsReimport ? 'Reimport available' : `Engine ${n.importVersion?.slice(0, 8) ?? 'unknown'}`}
+                        </span>
+                        <button type="button" disabled={disabled} aria-label={`Reimport ${networkTitle(n)}`}
+                          title="Create a new import with the same area and roads. The original, its scenarios and runs are kept."
+                          onClick={() => onReimport(n.id)}>Reimport</button>
+                      </div>
+                    )}
+                  </div>
                   {(onRename || onDelete) && (
                     <span className="recent-actions">
                       {onRename && (

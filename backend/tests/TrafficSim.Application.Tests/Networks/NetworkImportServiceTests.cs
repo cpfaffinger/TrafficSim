@@ -86,6 +86,41 @@ public class NetworkImportServiceTests
     }
 
     [Fact]
+    public async Task Reimport_preserves_options_and_old_baseline_but_bypasses_reuse()
+    {
+        var (service, source, store, _) = Create();
+        var job = await service.StartAsync(GeoPolygon.FromBoundingBox(Area), "Vienna", RoadSelection.Major, Ct);
+        await service.RunAsync(job.Id, Ct);
+        var original = Assert.Single(await store.ListAsync(10, Ct));
+        Assert.False(original.NeedsReimport);
+        Assert.Equal(64, original.ImportVersion!.Length);
+        var fresh = await service.ReimportAsync(original.Id, Ct);
+        Assert.Equal(ImportStatus.Queued, fresh!.Status);
+        Assert.Equal(original.Area, fresh.Area);
+        Assert.Equal(original.Name, fresh.Name);
+        Assert.Equal(original.Roads, fresh.Roads);
+        await service.RunAsync(fresh.Id, Ct);
+        Assert.Equal(2, source.Calls);
+        Assert.Equal(2, (await store.ListAsync(10, Ct)).Count);
+        Assert.NotNull(await store.GetPackageAsync(original.Id, Ct));
+        Assert.Null(await service.ReimportAsync(Guid.NewGuid(), Ct));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("previous")]
+    public async Task Legacy_or_changed_version_is_not_reused(string? version)
+    {
+        var (service, _, store, _) = Create();
+        var job = await service.StartAsync(Area, Ct);
+        await service.RunAsync(job.Id, Ct);
+        var old = Assert.Single(await store.ListAsync(10, Ct)) with { ImportVersion = version };
+        Assert.True(old.NeedsReimport);
+        await store.SaveAsync(old, [], null, Ct);
+        Assert.Equal(ImportStatus.Queued, (await service.StartAsync(Area, Ct)).Status);
+    }
+
+    [Fact]
     public async Task Failures_are_recorded_on_the_job()
     {
         var (service, _, _, _) = Create(() => throw new ProviderUnavailableException("fake-source", "down"));

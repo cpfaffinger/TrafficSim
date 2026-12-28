@@ -634,7 +634,30 @@ dl.stats dd {
   align-items: stretch;
 }
 
-.recent-list .recent-load,
+.recent-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 6px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.recent-version .engine-changed {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.recent-list .recent-version button {
+  width: auto;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.recent-list .recent-details,
 .recent-list .rename-form {
   flex: 1;
   min-width: 0;

@@ -28,6 +28,11 @@ congestion, queue and speed **heatmaps**.
   variants, read-only share links, run results and GeoJSON/CSV exports.
 - **Rectangles or hand-drawn polygons** as import areas, named imports that can be renamed and
   deleted.
+- **Reimport** creates a fresh baseline with the same name, area and road selection. The network list
+  compares `importVersion` against `currentImportVersion`. The build fingerprints the generator and
+  source adapters listed in `TrafficSim.Application.csproj`. A changed fingerprint or a missing legacy
+  version sets `needsReimport` and prevents 24-hour reuse. The flag indicates a possible change in output,
+  not a comparison of the generated roads or a check for newer OSM data.
 - **Scenarios generated at import** from OSM buildings, land use and POIs (dwellings, jobs, shops,
   schools, venues, parking): zones, a gravity OD matrix and morning/midday/evening/Saturday/night/
   stress scenarios, plus event and freight scenarios where the data supports them. Road-class
@@ -58,6 +63,7 @@ congestion, queue and speed **heatmaps**.
 | `GET /api/v1/geocode?q=`, `GET /api/v1/geocode/reverse?lat=&lon=` | place search |
 | `GET /api/v1/providers`, `GET /api/v1/meta` | provider registry, version, attributions |
 | `POST /api/v1/networks/import` `{bbox \| polygon, name}` → job; `GET /api/v1/networks/import/{jobId}` | import an area (generates scenarios) |
+| `POST /api/v1/networks/{id}/reimport` → job | import the same shape and road selection again, preserving the original and its scenarios |
 | `PATCH /api/v1/networks/{id}` `{name}`, `DELETE /api/v1/networks/{id}` | rename / delete an import with its scenarios and runs |
 | `GET /api/v1/networks`, `GET /api/v1/networks/{id}`, `GET /api/v1/networks/{id}/package` | baselines and their [network package](docs/architecture/network-package.md) |
 | `POST /api/v1/networks/{id}/preview` `{changeset}` | compile a changeset without saving |

@@ -58,6 +58,11 @@ namespace TrafficSim.Infrastructure.Persistence.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("east");
 
+                    b.Property<string>("ImportVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("import_version");
+
                     b.Property<int>("Lanes")
                         .HasColumnType("integer")
                         .HasColumnName("lanes");

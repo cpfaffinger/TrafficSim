@@ -33,6 +33,9 @@ export interface ImportJob {
 }
 
 export interface NetworkSummary {
+  importVersion?: string | null;
+  currentImportVersion?: string;
+  needsReimport?: boolean;
   id: string;
   /** User-facing name (#114). */
   name?: string | null;
@@ -84,6 +87,10 @@ export class ApiClient {
     const shape = area.length > 0 && Array.isArray(area[0]) ? { polygon: area } : { bbox: area };
     const body = { ...shape, ...(name ? { name } : {}), ...(roads && roads !== 'all' ? { roads } : {}) };
     return this.sendJson<ImportJob>('POST', '/api/v1/networks/import', body, signal);
+  }
+
+  async reimportNetwork(id: string, signal?: AbortSignal): Promise<ImportJob> {
+    return this.sendJson<ImportJob>('POST', `/api/v1/networks/${encodeURIComponent(id)}/reimport`, {}, signal);
   }
 
   async getImportJob(jobId: string, signal?: AbortSignal): Promise<ImportJob> {

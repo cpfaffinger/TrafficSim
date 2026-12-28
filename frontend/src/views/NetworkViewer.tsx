@@ -16,6 +16,7 @@ import { SceneCameraPad } from '../components/SceneCameraPad';
 import { SceneCompass } from '../components/SceneCompass';
 import { SceneCredit } from '../components/SceneCredit';
 import { DriverHud } from '../components/DriverHud';
+import { ShowcaseHud } from '../components/ShowcaseHud';
 import { defaultDemandCycle } from '../lib/demandCycle';
 import type { DriverTelemetry } from '../lib/driverView';
 import { DrawRoadPanel } from '../editor/components/DrawRoadPanel';
@@ -29,6 +30,7 @@ import type { PickTarget } from '../network/meshData';
 import type { BBox, NetworkPackage } from '../network/types';
 import { NetworkScene, type BasemapStatus } from '../scene/NetworkScene';
 import { useNetworkSimulation } from './useNetworkSimulation';
+import { useShowcaseDirector } from './useShowcaseDirector';
 import { useHeatmap } from './useHeatmap';
 import { HeatmapPanel } from '../components/HeatmapPanel';
 import { ScenarioPanel } from '../scenarios/ScenarioPanel';
@@ -62,12 +64,26 @@ export interface NetworkViewerProps {
   onSources?: () => void;
   /** Shows the synthetic demo town (#145) instead of the import tools. */
   demo?: boolean;
+  /** Automatically loads a network (if none loaded) and launches Kiosk Showcase mode (`?kiosk=1`). */
+  autoShowcase?: boolean;
+  /** Notifies the app shell when full-screen Kiosk Showcase mode is entered or exited. */
+  onKioskChange?: (active: boolean) => void;
 }
 
 const language = () => (typeof navigator !== 'undefined' ? navigator.language.slice(0, 2) : undefined);
 
 /** Network viewer and editor: import panel, 3D scene, inspector, scenarios and edit tools (glue only; logic lives in lib/, network/, editor/). */
-export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null, scenarioClient, onSources, demo = false }: NetworkViewerProps) {
+export function NetworkViewer({
+  api,
+  onDirty,
+  onAttributions,
+  shareToken = null,
+  scenarioClient,
+  onSources,
+  demo = false,
+  autoShowcase = false,
+  onKioskChange,
+}: NetworkViewerProps) {
   const [tool, setTool] = useState<Tool>('map');
   const [compact, setCompact] = useState(false);
   const [networkName, setNetworkName] = useState('');
@@ -86,6 +102,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   const [driverRoute, setDriverRoute] = useState(false);
   const [driverView, setDriverView] = useState(false);
   const [driverTelemetry, setDriverTelemetry] = useState<DriverTelemetry | null>(null);
+  const restoreCameraOnDriverExitRef = useRef(true);
   const [basemap, setBasemap] = useState<{ status: BasemapStatus; attribution: string | null }>({ status: 'idle', attribution: null });
   const [geocoderAttribution, setGeocoderAttribution] = useState<string | null>(null);
   const [showTunnels, setShowTunnels] = useState(false);
@@ -237,13 +254,100 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   }, [following, driverView, vehicleId, left]);
   useEffect(() => {
     const active = driverView && vehicleId !== null && !left;
-    sceneRef.current?.setDriverView(active ? vehicleId : null, (telemetry) => {
-      setDriverTelemetry(telemetry);
-      if (telemetry === null && active) setDriverView(false);
-    });
+    const restoreCamera = restoreCameraOnDriverExitRef.current;
+    restoreCameraOnDriverExitRef.current = true;
+    sceneRef.current?.setDriverView(
+      active ? vehicleId : null,
+      (telemetry) => {
+        setDriverTelemetry(telemetry);
+        if (telemetry === null && active) setDriverView(false);
+      },
+      { restoreCamera },
+    );
   }, [driverView, vehicleId, left]);
+
+  const displayTitle = demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network';
+
+  const onEnterShowcaseDriver = useCallback((id: number) => {
+    setFollowedId(id);
+    setVehicleId(id);
+    setFollowing(false);
+    setDriverView(true);
+  }, []);
+
+  const onExitShowcaseDriver = useCallback((restoreCamera: boolean) => {
+    restoreCameraOnDriverExitRef.current = restoreCamera;
+    setDriverView(false);
+    setDriverTelemetry(null);
+    setVehicleId(null);
+  }, []);
+
+  const onClearShowcaseSelection = useCallback(() => {
+    setTarget(null);
+    setVehicleId(null);
+    setFollowing(false);
+    setDriverView(false);
+    setDriverTelemetry(null);
+    sceneRef.current?.select(null);
+  }, []);
+
+  const onRestartWithNextSeed = useCallback(() => {
+    setSimSettings((prev) => ({ ...prev, seed: (prev.seed % 9999) + 1 }));
+  }, []);
+
+  const showcase = useShowcaseDirector({
+    pkg,
+    networkTitle: displayTitle,
+    sceneRef,
+    simReady: sim.ready,
+    simRunning: sim.running,
+    simTime: sim.time,
+    simSpeed: sim.speed,
+    vehicles: sim.vehicles,
+    seed: simSettings.seed,
+    heatmapEnabled: heat.enabled,
+    smartSignalsVisible: showSmartSignals,
+    onPlay: sim.play,
+    onSetSpeed: sim.setSpeed,
+    onSetHeatmap: heat.setEnabled,
+    onSetSmartSignals: setShowSmartSignals,
+    onEnterDriverView: onEnterShowcaseDriver,
+    onExitDriverView: onExitShowcaseDriver,
+    onClearSelection: onClearShowcaseSelection,
+    onRestartWithNextSeed,
+    onKioskChange,
+  });
+
+  // Unattended kiosk launch (`?kiosk=1` / `?showcase=1`): auto-load latest saved network (or demo) and start director.
+  const autoKioskStarted = useRef(false);
   useEffect(() => {
-    if (!driverView) return;
+    if (!autoShowcase || pkg || demo || readOnly) return;
+    const controller = new AbortController();
+    api
+      .listNetworks(1, controller.signal)
+      .then(async (list) => {
+        if (controller.signal.aborted) return;
+        const first = list[0];
+        if (first) {
+          const raw = await api.getPackage(first.id, controller.signal);
+          if (!controller.signal.aborted) showPackage(parseNetworkPackage(raw), false);
+        } else if (api.getDemoPackage) {
+          const raw = await api.getDemoPackage(controller.signal);
+          if (!controller.signal.aborted) showPackage(parseNetworkPackage(raw), false);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [autoShowcase, pkg, demo, readOnly, api, showPackage]);
+
+  useEffect(() => {
+    if (!autoShowcase || autoKioskStarted.current || !pkg || !sim.ready) return;
+    autoKioskStarted.current = true;
+    showcase.start();
+  }, [autoShowcase, pkg, sim.ready, showcase]);
+
+  useEffect(() => {
+    if (!driverView || showcase.active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDriverView(false);
@@ -252,7 +356,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [driverView]);
+  }, [driverView, showcase.active]);
   const vehicleActions = useMemo(
     () =>
       vehicleId === null || left
@@ -471,11 +575,21 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
   });
 
   return (
-    <div className={compact ? 'viewer compact' : 'viewer'}>
+    <div className={showcase.active ? 'viewer kiosk' : compact ? 'viewer compact' : 'viewer'}>
       <aside className="panel" aria-label="Network tools">
         {pkg && (
-          <Playback running={sim.running} ready={sim.ready} speed={sim.speed} time={sim.time} error={sim.error}
-            onPlay={sim.play} onPause={sim.pause} onReset={sim.restart} onSpeed={sim.setSpeed} />
+          <Playback
+            running={sim.running}
+            ready={sim.ready}
+            speed={sim.speed}
+            time={sim.time}
+            error={sim.error}
+            onPlay={sim.play}
+            onPause={sim.pause}
+            onReset={sim.restart}
+            onSpeed={sim.setSpeed}
+            onShowcase={showcase.start}
+          />
         )}
         <div className="workspace-nav">
           {pkg ? <WorkspaceTabs active={tool} editing={editing} onChange={changeTool} /> : (
@@ -565,6 +679,7 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
             onShowTerrain={pkg?.terrain ? setShowTerrain : undefined}
             showSmartSignals={showSmartSignals}
             onShowSmartSignals={pkg ? setShowSmartSignals : undefined}
+            onShowcase={pkg ? showcase.start : undefined}
             onReset={() => sceneRef.current?.resetView()}
           />
         </div>
@@ -609,13 +724,13 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
         {!pkg && !previewing && !readOnly && !demo && (
           <StartMap ring={startRing} bbox={startBbox} drawMode={drawMode} onPick={drawHandler} />
         )}
-        {(pkg || previewing) && !driverView && (
+        {(pkg || previewing) && !driverView && !showcase.active && (
           <>
             <SceneCameraPad scene={() => sceneRef.current} />
             <SceneCompass scene={() => sceneRef.current} />
           </>
         )}
-        {pkg && !driverView && <div className="scene-title">{demo ? 'Demo town' : sharedScenario?.name || networkName || 'Road network'}</div>}
+        {pkg && !driverView && !showcase.active && <div className="scene-title">{displayTitle}</div>}
         {driverView && driverTelemetry && (
           <DriverHud
             routeVisible={driverRoute}
@@ -625,9 +740,32 @@ export function NetworkViewer({ api, onDirty, onAttributions, shareToken = null,
             roadName={watched ? linkName(watched.info.link) : null}
             vehicleLabel={watched?.info.vehicleType ?? null}
             onExit={() => {
-              setDriverView(false);
-              setDriverTelemetry(null);
+              if (showcase.active) {
+                showcase.stop();
+              } else {
+                setDriverView(false);
+                setDriverTelemetry(null);
+              }
             }}
+          />
+        )}
+        {showcase.active && showcase.shot && (
+          <ShowcaseHud
+            shot={showcase.shot}
+            shotProgress={showcase.shotProgress}
+            nextRestartInSec={showcase.nextRestartInSec}
+            restartIntervalSec={showcase.restartIntervalSec}
+            paused={showcase.paused}
+            simTime={sim.time}
+            vehicles={sim.vehicles}
+            seed={simSettings.seed}
+            isFullscreen={showcase.isFullscreen}
+            onTogglePause={showcase.togglePause}
+            onNextShot={showcase.nextShot}
+            onRestartCycle={showcase.restartCycle}
+            onRestartInterval={showcase.setRestartIntervalSec}
+            onToggleFullscreen={showcase.toggleFullscreen}
+            onExit={showcase.stop}
           />
         )}
         {onSources && (pkg || previewing || demo || readOnly) && <SceneCredit onSources={onSources} />}

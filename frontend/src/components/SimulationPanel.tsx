@@ -49,7 +49,11 @@ export function formatClock(seconds: number): string {
   return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-export function Playback(props: Pick<SimulationPanelProps, 'running' | 'ready' | 'speed' | 'onPlay' | 'onPause' | 'onReset' | 'onSpeed' | 'time' | 'error'>) {
+export function Playback(
+  props: Pick<SimulationPanelProps, 'running' | 'ready' | 'speed' | 'onPlay' | 'onPause' | 'onReset' | 'onSpeed' | 'time' | 'error'> & {
+    onShowcase?: () => void;
+  },
+) {
   return (
     <div className="playback">
       <div className="sim-buttons">
@@ -75,6 +79,17 @@ export function Playback(props: Pick<SimulationPanelProps, 'running' | 'ready' |
             ))}
           </select>
         </label>
+        {props.onShowcase && (
+          <button
+            type="button"
+            className="showcase-trigger"
+            onClick={props.onShowcase}
+            disabled={!props.ready}
+            title="Start autonomous Kiosk Showcase Director"
+          >
+            Showcase
+          </button>
+        )}
         <strong>{formatClock(props.time)}</strong>
       </div>
       {props.error && <p className="error" role="alert">{props.error}</p>}

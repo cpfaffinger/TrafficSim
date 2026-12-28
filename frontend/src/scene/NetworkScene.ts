@@ -7,7 +7,7 @@ import { expandBbox as expandBboxKm } from '../basemap/tiles';
 import { lodFor, sameLod, type LodState } from '../lib/lod';
 import { expandBbox } from '../lib/area';
 import { stepDriverView, type DriverSmoother, type DriverTelemetry, type VehiclePose } from '../lib/driverView';
-import { frameRect, limitsFor, type RtsCameraState } from '../lib/rtsCamera';
+import { clampState, frameRect, limitsFor, type RtsCameraState } from '../lib/rtsCamera';
 import { nextPick, uniqueOwners, type PreviousPick } from '../lib/picking';
 import { fromScene, LocalTangentPlane, toScene } from '../network/geo';
 import { MeshData, type PickTarget } from '../network/meshData';
@@ -509,7 +509,11 @@ export class NetworkScene {
    * eye position with a sky horizon dome, drag-to-look-around, and live attitude telemetry for the
    * cockpit Artificial Horizon HUD.
    */
-  setDriverView(id: number | null, onTelemetry?: (telemetry: DriverTelemetry | null) => void): void {
+  setDriverView(
+    id: number | null,
+    onTelemetry?: (telemetry: DriverTelemetry | null) => void,
+    options: { restoreCamera?: boolean } = {},
+  ): void {
     if (id === null) {
       const cb = onTelemetry ?? this.driverCallback;
       if (this.driverId === null) {
@@ -527,10 +531,10 @@ export class NetworkScene {
       this.camera.fov = 45;
       this.camera.up.set(0, 1, 0);
       this.controls.enabled = true;
-      if (this.savedCameraState) {
+      if (options.restoreCamera !== false && this.savedCameraState) {
         this.controls.setState(this.savedCameraState);
-        this.savedCameraState = null;
       }
+      this.savedCameraState = null;
       this.applyLod(true);
       this.dirty = true;
       cb?.(null);
@@ -644,6 +648,34 @@ export class NetworkScene {
   northUp(): void {
     this.controls.orbitTo(this.controls.state.pitch, 0);
     this.dirty = true;
+  }
+
+  /** Snapshot of all active vehicle poses for the autonomous Kiosk Showcase Director. */
+  getVehiclePoses(): VehiclePose[] {
+    return this.simulation.allPoses();
+  }
+
+  /** Latest pose of a specific vehicle, or null if not currently on the network. */
+  getVehiclePose(id: number): VehiclePose | null {
+    return this.simulation.poseOf(id);
+  }
+
+  /** Copy of the current RTS camera state. */
+  getCameraState(): RtsCameraState {
+    const s = this.controls.state;
+    return { ...s, target: [s.target[0], s.target[1]] };
+  }
+
+  /** Moves the RTS camera immediately (clamped to network limits), used by the Showcase Director. */
+  setCameraState(state: RtsCameraState): void {
+    this.controls.setState(clampState(state, this.controls.limits));
+    this.applyLod(false);
+    this.dirty = true;
+  }
+
+  /** Enables or disables manual RTS camera controls (disabled while Showcase Director drives). */
+  setCameraControlsEnabled(enabled: boolean): void {
+    if (this.driverId === null) this.controls.enabled = enabled;
   }
 
   resetView(): void {

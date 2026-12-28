@@ -3,6 +3,7 @@ import { ApiClient, type BackendStatus } from './api/client';
 import { AboutDialog } from './components/AboutDialog';
 import { ModeTabs, type AppMode } from './components/ModeTabs';
 import { mergeAttributions } from './lib/attribution';
+import { isKioskQuery } from './lib/showcaseDirector';
 import { NetworkViewer } from './views/NetworkViewer';
 import { shareTokenFrom } from './scenarios/shareUrl';
 
@@ -11,8 +12,14 @@ import { BUILD_ID, isOutdated, VERSION_CHECK_MS } from './lib/version';
 
 export function App() {
   const api = useMemo(() => new ApiClient(), []);
+  const kioskQuery = useMemo(() => isKioskQuery(window.location.search), []);
+  const demoQuery = useMemo(() => {
+    const raw = new URLSearchParams(window.location.search).get('demo');
+    return raw !== null && (raw === '' || raw === '1' || raw.toLowerCase() === 'true');
+  }, []);
   const [dirty, setDirty] = useState(false);
-  const [mode, setMode] = useState<AppMode>('network');
+  const [mode, setMode] = useState<AppMode>(demoQuery ? 'demo' : 'network');
+  const [kioskActive, setKioskActive] = useState(false);
   const [status, setStatus] = useState<BackendStatus | 'unknown'>('unknown');
   const [version, setVersion] = useState<string | null>(null);
   const [metaAttributions, setMetaAttributions] = useState<string[]>([]);
@@ -80,7 +87,7 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={kioskActive ? 'app kiosk-active' : 'app'}>
       <header className="app-header">
         <h1>
           <svg aria-hidden="true" viewBox="0 0 32 32" width="30" height="30">
@@ -96,12 +103,29 @@ export function App() {
         </button>
         <span className={`status-dot ${status}`} role="img" aria-label={`Backend ${status}`} title={`Backend ${status}`} />
       </header>
-      {outdated && <UpdateBanner onReload={() => window.location.reload()} />}
+      {outdated && !kioskActive && <UpdateBanner onReload={() => window.location.reload()} />}
       <main className="app-main" id={`panel-${mode}`} role="tabpanel" aria-labelledby={`tab-${mode}`}>
         {mode === 'network' ? (
-          <NetworkViewer key="network" onDirty={setDirty} api={api} onAttributions={setViewerAttributions} shareToken={shareToken} onSources={() => setAboutOpen(true)} />
+          <NetworkViewer
+            key="network"
+            onDirty={setDirty}
+            api={api}
+            onAttributions={setViewerAttributions}
+            shareToken={shareToken}
+            onSources={() => setAboutOpen(true)}
+            autoShowcase={kioskQuery}
+            onKioskChange={setKioskActive}
+          />
         ) : (
-          <NetworkViewer key="demo" demo api={api} onAttributions={setViewerAttributions} onSources={() => setAboutOpen(true)} />
+          <NetworkViewer
+            key="demo"
+            demo
+            api={api}
+            onAttributions={setViewerAttributions}
+            onSources={() => setAboutOpen(true)}
+            autoShowcase={kioskQuery}
+            onKioskChange={setKioskActive}
+          />
         )}
       </main>
       <AboutDialog open={aboutOpen} version={version} attributions={attributions} onClose={closeAbout} />

@@ -9,6 +9,8 @@ export interface ViewToolbarProps {
   /** Smart City signal sensors & switch countdown overlay toggle. */
   showSmartSignals?: boolean;
   onShowSmartSignals?: (v: boolean) => void;
+  /** Launches autonomous Kiosk Showcase mode. */
+  onShowcase?: () => void;
   basemapStatus: BasemapStatus;
   canReset: boolean;
   onShowBasemap: (v: boolean) => void;
@@ -50,6 +52,11 @@ export function ViewToolbar(p: ViewToolbarProps) {
         <button type="button" onClick={p.onReset} disabled={!p.canReset}>
           Reset view
         </button>
+        {p.onShowcase && (
+          <button type="button" className="showcase-trigger" onClick={p.onShowcase} disabled={!p.canReset}>
+            Kiosk showcase
+          </button>
+        )}
       </div>
       {note && (
         <p className="muted small" role="status">

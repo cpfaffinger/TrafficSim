@@ -136,6 +136,27 @@ export class SimulationLayer {
     return null;
   }
 
+  /** Full poses of all active vehicles in the latest snapshot (package ENU metres). */
+  allPoses(): VehiclePose[] {
+    const s = this.last;
+    if (!s) return [];
+    const out: VehiclePose[] = [];
+    for (let o = 0; o + NETWORK_SNAPSHOT_STRIDE <= s.length; o += NETWORK_SNAPSHOT_STRIDE) {
+      out.push({
+        id: Math.round(s[o + 8]!),
+        x: s[o]!,
+        y: s[o + 1]!,
+        z: s[o + 2]!,
+        heading: s[o + 3]!,
+        speed: s[o + 4]!,
+        length: s[o + 5]!,
+        vehicleClass: VEHICLE_CLASSES[Math.round(s[o + 6]!)] ?? 'car',
+        flags: Math.round(s[o + 7]!),
+      });
+    }
+    return out;
+  }
+
   /** Id of the vehicle nearest along the ray, or null (#125). */
   vehicleAt(raycaster: THREE.Raycaster): number | null {
     if (!this.last || this.vehicles.count === 0) return null;

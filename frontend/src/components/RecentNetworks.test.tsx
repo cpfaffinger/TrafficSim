@@ -40,11 +40,14 @@ describe('RecentNetworks (#114)', () => {
     expect(onDelete).toHaveBeenCalledWith('b');
   });
 
-  it('cancels renaming with Escape and ignores empty names', () => {
+  it('cancels renaming with Escape or Cancel button and ignores empty names', () => {
     const onRename = vi.fn();
     render(<RecentNetworks networks={[named]} disabled={false} onLoad={vi.fn()} onRename={onRename} />);
     fireEvent.click(screen.getByLabelText('Rename Schwedenplatz'));
     fireEvent.keyDown(screen.getByLabelText('Import name'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Import name')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Rename Schwedenplatz'));
+    fireEvent.click(screen.getByText('Cancel'));
     expect(screen.queryByLabelText('Import name')).toBeNull();
     fireEvent.click(screen.getByLabelText('Rename Schwedenplatz'));
     fireEvent.change(screen.getByLabelText('Import name'), { target: { value: '  ' } });

@@ -630,7 +630,7 @@ dl.stats dd {
 /* Recent imports: load button with rename/delete actions beside it (#114). */
 .recent-list li {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: stretch;
 }
 
@@ -642,23 +642,77 @@ dl.stats dd {
 
 .recent-list .rename-form {
   display: flex;
-  gap: 4px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
 }
 
 .recent-list .rename-form input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+  font-size: 14px;
+  padding: 7px 10px;
+}
+
+.recent-list .rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.recent-list .rename-form button {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 5px 12px;
+  min-height: 30px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .recent-actions {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
-.recent-actions button {
-  padding: 2px 8px;
-  line-height: 1.2;
+.recent-list .recent-actions button {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  border-radius: 7px;
+  line-height: 1;
+}
+
+.recent-list .recent-actions button svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.recent-list .recent-actions button:hover:not(:disabled) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+
+.recent-list .recent-actions button.recent-delete-btn:hover:not(:disabled) {
+  color: var(--bad);
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, var(--panel));
 }
 
 .import-name {
@@ -960,8 +1014,6 @@ summary { cursor: pointer; }
 .result-list { gap: 9px; }
 .result-label { font-weight: 600; }
 .result-category { line-height: 1.5; }
-.recent-actions button { min-width: 35px; min-height: 34px; }
-.recent-actions button[title="Delete"]:hover { color: var(--bad); border-color: currentColor; }
 .recent-list .recent-load { padding: 10px 12px; }
 .recent-list .recent-load:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 

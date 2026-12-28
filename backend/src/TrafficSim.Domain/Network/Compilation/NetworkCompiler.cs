@@ -1148,9 +1148,31 @@ public static class NetworkCompiler
         {
             var start = a[^1];
             var end = b[0];
-            return (end - start).PlanarLength < 0.5
-                ? new List<Vec3> { start, end }
-                : Polyline.Bezier(start, Polyline.Direction(a, atEnd: true, span: 3), end, Polyline.Direction(b, atEnd: false, span: 3));
+            var chord = end - start;
+            var dist = chord.PlanarLength;
+            if (dist < 0.5)
+            {
+                return new List<Vec3> { start, end };
+            }
+
+            var rawDirA = Polyline.Direction(a, atEnd: true, span: 3);
+            var rawDirB = Polyline.Direction(b, atEnd: false, span: 3);
+            var dirA = rawDirA.PlanarNormalized();
+            var dirB = rawDirB.PlanarNormalized();
+            // When nearly collinear lanes have zero or negative forward separation (e.g. a miter overlap or a
+            // sideways step at an untrimmed joint), a cubic Bezier with forward handles reverses backwards into a
+            // Z-loop. Connect directly instead.
+            if ((dirA.X * dirB.X) + (dirA.Y * dirB.Y) > 0.5)
+            {
+                var avg = (dirA + dirB).PlanarNormalized();
+                var forward = (chord.X * avg.X) + (chord.Y * avg.Y);
+                if (forward <= 0.1 * dist)
+                {
+                    return new List<Vec3> { start, end };
+                }
+            }
+
+            return Polyline.Bezier(start, rawDirA, end, rawDirB);
         }
 
         /// <summary>Length over which a fork or merge branch eases from the flush edge to its own centreline.</summary>
@@ -1189,6 +1211,48 @@ public static class NetworkCompiler
                     var branches = g.Incoming.OrderByDescending(i => Polyline.SignedAngle(Polyline.Direction(i.Geometry, atEnd: true), dir)).ToList();
                     shifts[(branches[0], false)] = -(trunk.TotalWidth - branches[0].TotalWidth) / 2;
                     shifts[(branches[^1], false)] = (trunk.TotalWidth - branches[^1].TotalWidth) / 2;
+                }
+                else if (g.Node.Control == NodeControl.None
+                    && g.Incoming.Count == 1
+                    && g.Outgoing.Count == 1
+                    && Math.Abs(g.Incoming[0].TotalWidth - g.Outgoing[0].TotalWidth) > 0.01)
+                {
+                    var incoming = g.Incoming[0];
+                    var outgoing = g.Outgoing[0];
+                    var angle = Polyline.SignedAngle(
+                        Polyline.Direction(incoming.Geometry, atEnd: true),
+                        Polyline.Direction(outgoing.Geometry, atEnd: false));
+                    if (Math.Abs(angle) < 25 * Math.PI / 180)
+                    {
+                        static double LaneOffset(Link link, int laneIndex)
+                        {
+                            var leftOf = 0.0;
+                            for (var k = link.Lanes.Count - 1; k > laneIndex; k--)
+                            {
+                                leftOf += link.Lanes[k].Width;
+                            }
+
+                            return (-link.TotalWidth / 2) + leftOf + (link.Lanes[laneIndex].Width / 2);
+                        }
+
+                        var nodeConns = _connectors
+                            .Where(c => c.NodeId == g.Node.Id && c.FromLink == incoming.Id && c.ToLink == outgoing.Id)
+                            .ToList();
+                        if (nodeConns.Count > 0)
+                        {
+                            var narrowing = incoming.TotalWidth > outgoing.TotalWidth;
+                            var delta = Math.Abs(incoming.TotalWidth - outgoing.TotalWidth) / 2;
+                            double Cost(double shift) => nodeConns.Sum(c =>
+                            {
+                                var inOff = LaneOffset(incoming, c.FromLane) + (narrowing ? 0 : shift);
+                                var outOff = LaneOffset(outgoing, c.ToLane) + (narrowing ? shift : 0);
+                                var diff = outOff - inOff;
+                                return diff * diff;
+                            });
+                            var chosen = Cost(-delta) <= Cost(delta) ? -delta : delta;
+                            shifts[(narrowing ? outgoing : incoming, narrowing)] = chosen;
+                        }
+                    }
                 }
             }
 

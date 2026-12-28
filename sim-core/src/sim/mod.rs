@@ -1409,6 +1409,79 @@ impl Simulation {
         self.net.signals.groups.iter().map(|g| g.id.clone()).collect()
     }
 
+    /// Point and safe forward direction at `s` on `seg`:
+    /// - Smooths degenerate / backwards / sideways Z-loop seam connectors by interpolating directly
+    ///   between `from_lane`'s end and `to_lane`'s start.
+    /// - Guards lanes against microscopic offset folds (where an inner-curve polyline segment
+    ///   reverses -180° for a few centimetres) using the local macro-chord direction.
+    fn point_at_safe(&self, seg: u32, s: f64) -> (crate::package::Point, [f64; 2]) {
+        let (pt, mut dir) = self.net.point_at(seg, s);
+        let len = self.net.seg_length[seg as usize];
+        let Some(c) = self.net.segment_connector(seg) else {
+            if len > 1.0 {
+                let s0 = (s - 1.5).max(0.0);
+                let s1 = (s + 1.5).min(len);
+                if s1 - s0 > 0.5 {
+                    let (pa, _) = self.net.point_at(seg, s0);
+                    let (pb, _) = self.net.point_at(seg, s1);
+                    let cx = pb[0] - pa[0];
+                    let cy = pb[1] - pa[1];
+                    let cl = (cx * cx + cy * cy).sqrt();
+                    if cl > 0.3 {
+                        let cdir = [cx / cl, cy / cl];
+                        if dir[0] * cdir[0] + dir[1] * cdir[1] < 0.25 {
+                            dir = cdir;
+                        }
+                    }
+                }
+            }
+            return (pt, dir);
+        };
+        let info = &self.net.connectors[c as usize];
+        let (p0, d0) = self
+            .net
+            .point_at(info.from_lane, self.net.seg_length[info.from_lane as usize]);
+        let (p1, d1) = self.net.point_at(info.to_lane, 0.0);
+        let align = d0[0] * d1[0] + d0[1] * d1[1];
+        let bx = d0[0] + d1[0];
+        let by = d0[1] + d1[1];
+        let blen = (bx * bx + by * by).sqrt();
+        let blend = if blen > 1e-6 { [bx / blen, by / blen] } else { d0 };
+        let bad_dir = align > 0.3 && (dir[0] * blend[0] + dir[1] * blend[1]) < 0.35;
+        if len < 4.5 || bad_dir {
+            let u = (s / len.max(1e-6)).clamp(0.0, 1.0);
+            let interp = [
+                p0[0] + (p1[0] - p0[0]) * u,
+                p0[1] + (p1[1] - p0[1]) * u,
+                p0[2] + (p1[2] - p0[2]) * u,
+            ];
+            let tx = d0[0] * (1.0 - u) + d1[0] * u;
+            let ty = d0[1] * (1.0 - u) + d1[1] * u;
+            let tl = (tx * tx + ty * ty).sqrt();
+            let tdir = if tl > 1e-6 { [tx / tl, ty / tl] } else { blend };
+            return (interp, tdir);
+        }
+        (pt, dir)
+    }
+
+    /// Walks backward from `s` on `seg` through `prev_seg` (and across short connectors onto their
+    /// `from_lane`) so straddling vehicles never freeze or flip on tiny seam connectors.
+    fn sample_vehicle_point(&self, seg: u32, prev_seg: u32, s: f64) -> (crate::package::Point, [f64; 2]) {
+        if s >= 0.0 || prev_seg == NONE {
+            return self.point_at_safe(seg, s);
+        }
+        let s2 = self.net.seg_length[prev_seg as usize] + s;
+        if s2 >= 0.0 {
+            return self.point_at_safe(prev_seg, s2);
+        }
+        if let Some(c) = self.net.segment_connector(prev_seg) {
+            let from_lane = self.net.connectors[c as usize].from_lane;
+            let s3 = self.net.seg_length[from_lane as usize] + s2;
+            return self.point_at_safe(from_lane, s3);
+        }
+        self.point_at_safe(prev_seg, 0.0)
+    }
+
     /// Packed vehicle state, [`SNAPSHOT_STRIDE`] floats per vehicle:
     /// `x, y, z` (vehicle centre, m), `heading` (rad, counter-clockwise from +x/east),
     /// `speed` (m/s), `length` (m), `class id`, `flags` (see [`flags`]), `vehicle id`.
@@ -1416,22 +1489,49 @@ impl Simulation {
         out.clear();
         out.reserve(self.vehicles.len() * SNAPSHOT_STRIDE);
         for v in &self.vehicles {
-            let centre = v.pos - 0.5 * v.params.length;
-            let (point, dir) = if centre >= 0.0 || v.prev_seg == NONE {
-                self.net.point_at(v.seg, centre)
-            } else {
-                self.net
-                    .point_at(v.prev_seg, self.net.seg_length[v.prev_seg as usize] + centre)
-            };
+            let len = v.params.length;
+            let centre_s = v.pos - 0.5 * len;
+            let (mut point, mut dir) = self.sample_vehicle_point(v.seg, v.prev_seg, centre_s);
+            if v.pos >= len || v.prev_seg != NONE {
+                let (p_front, _) = self.sample_vehicle_point(v.seg, v.prev_seg, v.pos);
+                let (p_rear, _) = self.sample_vehicle_point(v.seg, v.prev_seg, v.pos - len);
+                let dx = p_front[0] - p_rear[0];
+                let dy = p_front[1] - p_rear[1];
+                let chord = (dx * dx + dy * dy).sqrt();
+                if chord > 0.3 * len {
+                    let cdir = [dx / chord, dy / chord];
+                    let align = cdir[0] * dir[0] + cdir[1] * dir[1];
+                    if align > 0.85 {
+                        point = [
+                            0.5 * (p_front[0] + p_rear[0]),
+                            0.5 * (p_front[1] + p_rear[1]),
+                            0.5 * (p_front[2] + p_rear[2]),
+                        ];
+                        dir = cdir;
+                    } else if align > 0.0 {
+                        // On a pure sideways lane-step connector, keep the vehicle centred smoothly
+                        // between axles while capping the crab angle to a natural lane-change yaw.
+                        point = [
+                            0.5 * (p_front[0] + p_rear[0]),
+                            0.5 * (p_front[1] + p_rear[1]),
+                            0.5 * (p_front[2] + p_rear[2]),
+                        ];
+                        let base = dir[1].atan2(dir[0]);
+                        let cross = dir[0] * cdir[1] - dir[1] * cdir[0];
+                        let delta = cross.atan2(align).clamp(-0.26, 0.26);
+                        let h = base + delta;
+                        dir = [h.cos(), h.sin()];
+                    }
+                }
+            }
             // Left normal of the driving direction.
             let (nx, ny) = (-dir[1], dir[0]);
             let mut heading = dir[1].atan2(dir[0]);
             if v.lc_from != NONE {
-                // Yaw of the lateral motion (#108); lateral speed relative to at least 3 m/s so a
-                // slow vehicle does not turn sideways.
+                // Yaw of the lateral motion (#108), clamped so lane changes stay smooth and never cut sharply.
                 let lateral =
                     lane_change::change_lateral_speed(&self.net, v.lc_from, v.seg, v.lc_progress, v.lc_rate);
-                heading += lateral.atan2(v.speed.max(3.0));
+                heading += lateral.atan2(v.speed.max(3.0)).clamp(-0.26, 0.26);
             }
             out.extend_from_slice(&[
                 (point[0] + nx * v.lat_offset) as f32,

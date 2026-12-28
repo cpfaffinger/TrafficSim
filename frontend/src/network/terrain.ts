@@ -1,10 +1,18 @@
 import { MeshData } from './meshData';
-import type { TerrainGrid } from './types';
+import type { Connector, Link, TerrainGrid, Vec3 } from './types';
 
 /**
  * Terrain helpers (#87, ADR-0018): bilinear heights like the backend's `TerrainGrid`, a height-field
  * mesh and draping of flat meshes (basemap) onto the terrain. Renderer-agnostic, scene coordinates.
  */
+
+export interface TerrainCarveSources {
+  links: readonly Link[];
+  connectors?: readonly Connector[];
+}
+
+/** Minimum vertical clearance (m) carved below road corridors so hillside triangles never poke through asphalt. */
+const ROAD_CARVE_CLEARANCE = 1.1;
 
 /** Height (m, relative to the origin's ground) at an ENU position; outside the grid the edge is used. */
 export function terrainHeightAt(t: TerrainGrid, east: number, north: number): number {
@@ -34,8 +42,10 @@ export function terrainRange(t: TerrainGrid): [min: number, max: number] {
 /**
  * Height-field mesh of the grid, `offset` metres below the terrain (roads and draped basemap stay on
  * top). Grids larger than `maxSide` samples per side are decimated to keep the vertex count sane.
+ * When `carve` is provided, every terrain vertex adjacent to a non-tunnel road corridor is depressed
+ * below the smoothed road elevation so hillside triangles never poke through road surfaces.
  */
-export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257): MeshData {
+export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carve?: TerrainCarveSources): MeshData {
   const mesh = new MeshData();
   const step = Math.max(1, Math.ceil(Math.max(t.columns, t.rows) / maxSide));
   const cols: number[] = [];
@@ -44,13 +54,83 @@ export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257): Mes
   if (cols.at(-1) !== t.columns - 1) cols.push(t.columns - 1);
   for (let r = 0; r < t.rows; r += step) rows.push(r);
   if (rows.at(-1) !== t.rows - 1) rows.push(t.rows - 1);
-  for (const r of rows) {
-    for (const c of cols) {
-      mesh.vertex([t.west + c * t.cellSize, t.south + r * t.cellSize, t.heights[r * t.columns + c]! - offset]);
+
+  const n = cols.length;
+  const m = rows.length;
+  const zs = new Float64Array(m * n);
+  for (let i = 0; i < m; i++) {
+    const r = rows[i]!;
+    for (let j = 0; j < n; j++) {
+      zs[i * n + j] = t.heights[r * t.columns + cols[j]!]! - offset;
     }
   }
-  const n = cols.length;
-  for (let i = 0; i < rows.length - 1; i++) {
+
+  if (carve) {
+    const gridStep = step * t.cellSize;
+    const clearance = Math.max(offset, ROAD_CARVE_CLEARANCE);
+    const carvePolyline = (line: readonly Vec3[], halfWidth: number) => {
+      if (line.length < 2) return;
+      const pad = halfWidth + gridStep + 0.5;
+      for (let s = 0; s < line.length - 1; s++) {
+        const a = line[s]!;
+        const b = line[s + 1]!;
+        const minX = Math.min(a[0], b[0]) - pad;
+        const maxX = Math.max(a[0], b[0]) + pad;
+        const minY = Math.min(a[1], b[1]) - pad;
+        const maxY = Math.max(a[1], b[1]) + pad;
+        const jMin = Math.max(0, Math.floor((minX - t.west) / gridStep));
+        const jMax = Math.min(n - 1, Math.ceil((maxX - t.west) / gridStep) + 1);
+        const iMin = Math.max(0, Math.floor((minY - t.south) / gridStep));
+        const iMax = Math.min(m - 1, Math.ceil((maxY - t.south) / gridStep) + 1);
+        if (jMin > jMax || iMin > iMax) continue;
+        const dx = b[0] - a[0];
+        const dy = b[1] - a[1];
+        const dz = b[2] - a[2];
+        const len2 = dx * dx + dy * dy;
+        for (let i = iMin; i <= iMax; i++) {
+          const north = t.south + rows[i]! * t.cellSize;
+          for (let j = jMin; j <= jMax; j++) {
+            const east = t.west + cols[j]! * t.cellSize;
+            const u = len2 > 1e-9 ? Math.max(0, Math.min(1, ((east - a[0]) * dx + (north - a[1]) * dy) / len2)) : 0;
+            const cx = a[0] + dx * u;
+            const cy = a[1] + dy * u;
+            if (Math.abs(east - cx) <= pad && Math.abs(north - cy) <= pad) {
+              const cap = a[2] + dz * u - clearance;
+              const idx = i * n + j;
+              if (zs[idx]! > cap) zs[idx] = cap;
+            }
+          }
+        }
+      }
+    };
+
+    const linkById = new Map<string, Link>();
+    for (const link of carve.links) {
+      linkById.set(link.id, link);
+      if (link.structure === 'tunnel' || link.layer < 0) continue;
+      const halfWidth = link.lanes.reduce((sum, l) => sum + l.width, 0) / 2;
+      carvePolyline(link.geometry, halfWidth);
+    }
+    if (carve.connectors) {
+      for (const c of carve.connectors) {
+        const from = linkById.get(c.fromLink);
+        const to = linkById.get(c.toLink);
+        if ((from && (from.structure === 'tunnel' || from.layer < 0)) || (to && (to.structure === 'tunnel' || to.layer < 0))) {
+          continue;
+        }
+        const w = Math.max(from?.lanes[c.fromLane]?.width ?? 3.5, to?.lanes[c.toLane]?.width ?? 3.5);
+        carvePolyline(c.geometry, w / 2 + 1);
+      }
+    }
+  }
+
+  for (let i = 0; i < m; i++) {
+    const north = t.south + rows[i]! * t.cellSize;
+    for (let j = 0; j < n; j++) {
+      mesh.vertex([t.west + cols[j]! * t.cellSize, north, zs[i * n + j]!]);
+    }
+  }
+  for (let i = 0; i < m - 1; i++) {
     for (let j = 0; j < n - 1; j++) {
       const a = i * n + j;
       // Counter-clockwise seen from above (scene y up): south-west, south-east, north-east, north-west.

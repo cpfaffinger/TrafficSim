@@ -90,4 +90,29 @@ describe('connector ribbons', () => {
     expect(meshes.surface.triangleCount).toBe(0);
     expect(meshes.tunnelSurface.triangleCount).toBeGreaterThan(0);
   });
+
+  it('welds backwards miter and sideways Z-loop seam connectors cleanly without protruding ears', () => {
+    const a = straightLink('a', 'n1', 'n2', [0, 0], [10, 0], { width: 3.5 });
+    const b = straightLink('b', 'n2', 'n3', [10, 1.75], [20, 1.75], { width: 3.5 });
+    // Sideways Z-loop Bezier like the ones produced at untrimmed 4->3 lane-count transitions.
+    const zLoop = {
+      ...connector('c1', 'n2', a, b),
+      geometry: [
+        [10, 0, 0],
+        [10.25, 0.2, 0],
+        [9.75, 1.55, 0],
+        [10, 1.75, 0],
+      ] as [number, number, number][],
+    };
+    const pkg = packageOf([node('n1', 0, 0), node('n2', 10, 0), node('n3', 20, 1.75)], [a, b], [zLoop]);
+    const { left, right } = connectorEdges(createBuildContext(pkg), zLoop);
+    expect(left).toHaveLength(2);
+    expect(right).toHaveLength(2);
+    // All vertices stay strictly on the x=10 seam (zero sideways/longitudinal protruding ears).
+    for (const p of [...left, ...right]) {
+      expect(p[0]).toBeCloseTo(10, 6);
+      expect(p[1]).toBeGreaterThanOrEqual(-1.75 - 1e-6);
+      expect(p[1]).toBeLessThanOrEqual(3.5 + 1e-6);
+    }
+  });
 });

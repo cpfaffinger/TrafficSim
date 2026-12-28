@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readGoldenFixtureJson } from '../test/goldenFixture';
+import { straightLink } from '../test/networkFactory';
 import { MeshData } from './meshData';
 import { parseNetworkPackage } from './parse';
 import { buildTerrainMesh, drapeOnTerrain, subdivide, terrainHeightAt, terrainRange } from './terrain';
@@ -44,6 +45,37 @@ describe('buildTerrainMesh', () => {
     for (let i = 0; i < mesh.positions.length; i += 3) xs.add(mesh.positions[i]!);
     expect(xs.size).toBeLessThanOrEqual(101);
     expect(Math.max(...xs)).toBe(299 * 30);
+  });
+
+  it('carves terrain vertices below non-tunnel road corridors while preserving distant hills and tunnels', () => {
+    // 5x5 grid from (0, 0) to (40, 40) at height +10 m everywhere.
+    const hill: TerrainGrid = {
+      west: 0,
+      south: 0,
+      cellSize: 10,
+      columns: 5,
+      rows: 5,
+      heights: new Array<number>(25).fill(10),
+      originElevation: 0,
+    };
+    const road = straightLink('r1', 'n1', 'n2', [0, 0], [40, 0], { width: 7, z: 2 });
+    const tunnel = straightLink('t1', 'n3', 'n4', [0, 40], [40, 40], { width: 7, structure: 'tunnel', z: -6 });
+    const mesh = buildTerrainMesh(hill, 1, 257, { links: [road, tunnel] });
+
+    const yAt = (east: number, north: number): number => {
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        if (Math.abs(mesh.positions[i]! - east) < 1e-6 && Math.abs(-mesh.positions[i + 2]! - north) < 1e-6) {
+          return mesh.positions[i + 1]!;
+        }
+      }
+      throw new Error(`missing vertex (${east}, ${north})`);
+    };
+
+    // Vertices under and directly adjacent to the road (north = 0 and north = 10) are depressed below road z = 2.
+    expect(yAt(20, 0)).toBeLessThan(1.0);
+    expect(yAt(20, 10)).toBeLessThan(1.0);
+    // Distant hill & mountain above tunnel (north = 40) stay untouched at 10 - 1 = 9 m.
+    expect(yAt(20, 40)).toBeCloseTo(9, 6);
   });
 });
 

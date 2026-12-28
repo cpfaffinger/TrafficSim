@@ -1112,4 +1112,39 @@ public class NetworkCompilerTests
         Assert.Equal(EndSign.Stop, net.Links.Single(l => l.To == junction.Id && l.OsmWayId == 12).EndSign);
         Assert.Equal(0, net.IgnoredSigns);
     }
+
+    [Fact]
+    public void One_way_lane_count_transition_aligns_continuing_lanes_and_avoids_backwards_connector_loops()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0).Node(3, 200, 0)
+            .Way(10, [1, 2], ("highway", "motorway"), ("oneway", "yes"), ("lanes", "4"))
+            .Way(11, [2, 3], ("highway", "motorway"), ("oneway", "yes"), ("lanes", "3"));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var wide = net.Links.Single(l => l.OsmWayId == 10);
+        var narrow = net.Links.Single(l => l.OsmWayId == 11);
+        var joint = net.Nodes.Single(n => n.OsmId == 2);
+        var conns = net.Connectors.Where(c => c.NodeId == joint.Id).ToList();
+
+        // Continuing lanes 0->0, 1->1, 2->2 meet with zero sideways jump at the joint.
+        foreach (var lane in new[] { 0, 1, 2 })
+        {
+            var fromEnd = wide.Lanes[lane].Geometry[^1];
+            var toStart = narrow.Lanes[lane].Geometry[0];
+            Assert.True((toStart - fromEnd).PlanarLength < 0.05, $"lane {lane} jumped by {(toStart - fromEnd).PlanarLength:F2} m");
+        }
+
+        // No connector at the transition produces a backwards-looping Bezier curve.
+        foreach (var c in conns)
+        {
+            Assert.Equal(2, c.Geometry.Count);
+            for (var i = 0; i < c.Geometry.Count - 1; i++)
+            {
+                var dx = c.Geometry[i + 1].X - c.Geometry[i].X;
+                Assert.True(dx >= -0.1, $"connector {c.Id} reversed backwards by {dx:F3} m");
+            }
+        }
+    }
 }

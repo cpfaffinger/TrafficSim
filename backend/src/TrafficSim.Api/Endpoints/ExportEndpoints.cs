@@ -10,6 +10,9 @@ internal static class ExportEndpoints
         group.MapGet("/scenarios/{id:guid}/export/network.geojson", (Guid id, ExportService exports, CancellationToken ct) =>
             Guard(async () => File(await exports.NetworkGeoJsonAsync(id, ct).ConfigureAwait(false), "application/geo+json", "network.geojson")))
             .WithName("ExportNetworkGeoJson");
+        group.MapGet("/scenarios/{id:guid}/export/world.json", (Guid id, ExportService exports, CancellationToken ct) =>
+            Guard(async () => File(await exports.WorldJsonAsync(id, ct).ConfigureAwait(false), "application/json", "world.json")))
+            .WithName("ExportWorldJson");
         group.MapGet("/runs/{id:guid}/export/links.geojson", (Guid id, ExportService exports, CancellationToken ct) =>
             Guard(async () => File(await exports.RunLinksGeoJsonAsync(id, ct).ConfigureAwait(false), "application/geo+json", "links.geojson")))
             .WithName("ExportRunLinksGeoJson");

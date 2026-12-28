@@ -246,7 +246,7 @@ public class NetworkCompilerTests
         Assert.True(oncoming.IsProperSubsetOf(left));
         Assert.Equal(13, left.Count(t => t >= oncoming.Max() + 1 + 3 + 2));
         Assert.Equal(left, Green(10, Turn.Through)); // nothing stops the rest of the approach
-        Assert.Equal(oncoming.Count, side.Count);
+        Assert.True(oncoming.Count > side.Count, $"main road ({oncoming.Count} s) should get more green than minor side road ({side.Count} s)");
         Assert.Equal(left.Max() + 1 + 3 + 2, side.Min());
         Assert.Equal(90, side.Max() + 1 + 3 + 2);
 
@@ -254,6 +254,45 @@ public class NetworkCompilerTests
         var approach = net.Links.Single(l => l.OsmWayId == 10 && l.To == signal.NodeId);
         var crossing = net.Crossings.Single(x => x.SignalGroup is not null && x.Links.Any(l => l.LinkId == approach.Id));
         Assert.Empty(GreenSeconds(net, crossing.SignalGroup!).Intersect(left));
+    }
+
+    [Fact]
+    public void Main_through_highway_gets_more_green_than_a_turning_ramp_approach()
+    {
+        // Krems B3 pattern: a multi-lane trunk corridor crossed by a turn-only trunk_link off-ramp.
+        var b = new OsmBuilder()
+            .Node(1, -200, 0).Node(2, 0, 0, ("highway", "traffic_signals")).Node(3, 200, 0).Node(4, 0, 120)
+            .Way(10, [1, 2, 3], ("highway", "trunk"), ("oneway", "yes"), ("lanes", "3"), ("name", "B3"))
+            .Way(11, [4, 2], ("highway", "trunk_link"), ("oneway", "yes"), ("lanes", "2"), ("turn:lanes", "left|left"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var signal = Assert.Single(net.Signals);
+        var mainLink = net.Links.Single(l => l.OsmWayId == 10 && l.To == signal.NodeId);
+        var rampLink = net.Links.Single(l => l.OsmWayId == 11 && l.To == signal.NodeId);
+        var mainGroup = net.Connectors.First(c => c.FromLink == mainLink.Id).SignalGroup!;
+        var rampGroup = net.Connectors.First(c => c.FromLink == rampLink.Id).SignalGroup!;
+        var mainGreen = GreenSeconds(net, mainGroup).Count;
+        var rampGreen = GreenSeconds(net, rampGroup).Count;
+
+        Assert.True(mainGroup.EndsWith(":g0", StringComparison.Ordinal), $"main road should be phase 1 (g0), got {mainGroup}");
+        Assert.True(mainGreen > rampGreen + 15, $"main ({mainGreen} s) should clearly dominate ramp ({rampGreen} s)");
+    }
+
+    [Fact]
+    public void Slight_right_slip_road_uses_only_the_right_turn_lane_not_through_lanes()
+    {
+        // Krems B3 westbound at n19: "through|through|right" diverging into main trunk (through) and slip road (slight_right).
+        var b = new OsmBuilder()
+            .Node(1, 200, 0).Node(2, 0, 0, ("highway", "traffic_signals")).Node(3, -200, 0).Node(4, -100, 60)
+            .Way(10, [1, 2], ("highway", "trunk"), ("oneway", "yes"), ("lanes", "3"), ("turn:lanes", "through|through|right"))
+            .Way(11, [2, 3], ("highway", "trunk"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(12, [2, 4], ("highway", "trunk_link"), ("oneway", "yes"), ("lanes", "1"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var approach = net.Links.Single(l => l.OsmWayId == 10);
+        var slip = net.Links.Single(l => l.OsmWayId == 12);
+        var slipSources = net.Connectors.Where(c => c.FromLink == approach.Id && c.ToLink == slip.Id).Select(c => c.FromLane).Distinct().ToList();
+        Assert.Equal([0], slipSources);
     }
 
     [Fact]
@@ -823,6 +862,46 @@ public class NetworkCompilerTests
         // No sideways jump within the short piece, and the pieces still meet.
         Assert.InRange(Math.Abs(last[0].Y - last[^1].Y), 0, 0.6);
         Assert.InRange((before[^1] - last[0]).PlanarLength, 0, 0.6);
+    }
+
+    [Fact]
+    public void Exit_ramp_and_main_carriageway_never_overlap_even_when_osm_centrelines_stay_close()
+    {
+        // Krems B37 fork pattern (~24 m branches) plus crooked OSM ramp bowing back toward the main lane:
+        // neither the taper nor crooked OSM geometry may render the ramp inside the adjacent lane.
+        var b = new OsmBuilder()
+            .Node(1, 0, -200).Node(2, 0, -118).Node(3, 1, -90).Node(4, 2, 100)
+            .Node(5, 3, -104).Node(6, 5.8, -90).Node(7, 15, -40)
+            .Way(10, [1, 2], ("highway", "primary"), ("oneway", "yes"), ("lanes", "3"))
+            .Way(11, [2, 3], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(12, [3, 4], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(13, [2, 5, 6], ("highway", "trunk_link"), ("oneway", "yes"), ("lanes", "1"))
+            .Way(14, [6, 7], ("highway", "trunk_link"), ("oneway", "yes"), ("lanes", "1"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var main = net.Links.Single(l => l.OsmWayId == 11);
+        var ramp = net.Links.Single(l => l.OsmWayId == 13);
+        var minClearance = (main.TotalWidth + ramp.TotalWidth) / 2.0;
+
+        foreach (var p in ramp.Geometry)
+        {
+            var dist = Enumerable.Range(1, main.Geometry.Count - 1)
+                .Select(i => PointToSegmentDistance(p, main.Geometry[i - 1], main.Geometry[i]))
+                .Min();
+            Assert.True(dist >= minClearance - 0.05, $"ramp point ({p.X:F2}, {p.Y:F2}) overlaps main carriageway (dist={dist:F2}m < {minClearance:F2}m)");
+        }
+
+        // The ramp stays connected cleanly to its continuation piece.
+        var cont = net.Links.Single(l => l.OsmWayId == 14);
+        Assert.InRange((ramp.Geometry[^1] - cont.Geometry[0]).PlanarLength, 0, 0.2);
+
+        static double PointToSegmentDistance(Vec3 p, Vec3 a, Vec3 b)
+        {
+            var ab = b - a;
+            var lenSq = (ab.X * ab.X) + (ab.Y * ab.Y);
+            var t = lenSq < 1e-12 ? 0 : Math.Clamp((((p.X - a.X) * ab.X) + ((p.Y - a.Y) * ab.Y)) / lenSq, 0, 1);
+            return (p - (a + (ab * t))).PlanarLength;
+        }
     }
 
     [Fact]

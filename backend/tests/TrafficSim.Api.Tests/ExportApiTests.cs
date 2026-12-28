@@ -50,6 +50,14 @@ public class ExportApiTests : IClassFixture<TrafficSimApiFactory>
         var linksGeo = await client.GetStringAsync(new Uri($"/api/v1/runs/{run.Id}/export/links.geojson", UriKind.Relative), Ct);
         Assert.Contains("\"flow\":600", linksGeo, StringComparison.Ordinal);
 
+        var worldJson = await client.GetStringAsync(new Uri($"/api/v1/scenarios/{scenario.Id}/export/world.json", UriKind.Relative), Ct);
+        using (var worldDoc = JsonDocument.Parse(worldJson))
+        {
+            Assert.Equal("trafficsim-world-v1", worldDoc.RootElement.GetProperty("format").GetString());
+            Assert.Equal(scenario.Id.ToString(), worldDoc.RootElement.GetProperty("scenario").GetProperty("id").GetString());
+            Assert.True(worldDoc.RootElement.GetProperty("world").GetProperty("links").GetArrayLength() > 0);
+        }
+
         var summaryCsv = await client.GetStringAsync(new Uri($"/api/v1/runs/{run.Id}/export/summary.csv", UriKind.Relative), Ct);
         Assert.Contains("vehicles.arrived,12", summaryCsv, StringComparison.Ordinal);
         Assert.Contains("label,\"a,b\"", summaryCsv, StringComparison.Ordinal);

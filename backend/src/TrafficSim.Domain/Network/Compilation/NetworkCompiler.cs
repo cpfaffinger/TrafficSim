@@ -921,7 +921,8 @@ public static class NetworkCompiler
 
         /// <summary>
         /// Shifts the branches of forks and merges (#146) once the movements are known: turns are classified on the
-        /// OSM centrelines, only the drawn lanes and the connector curves between them move.
+        /// OSM centrelines, only the drawn lanes and the connector curves between them move. Also enforces a minimum
+        /// lateral clearance between adjacent same-level branches so crooked OSM ramps never clip into the main road.
         /// </summary>
         private void ShiftBranches()
         {
@@ -936,7 +937,9 @@ public static class NetworkCompiler
                     continue;
                 }
 
-                var taper = Math.Min(BranchTaperMetres, 0.45 * Polyline.PlanarLength(link.Geometry));
+                var length = Polyline.PlanarLength(link.Geometry);
+                var singleEnd = Math.Abs(start) < 0.01 || Math.Abs(end) < 0.01;
+                var taper = Math.Min(BranchTaperMetres, (singleEnd ? 1.0 : 0.45) * length);
                 // A piece carrying the shift through (#158) moves as a whole.
                 link.Geometry = Math.Abs(start - end) < 1e-9
                     ? Polyline.Offset(link.Geometry, start)
@@ -945,9 +948,198 @@ public static class NetworkCompiler
                 moved.Add(link.Id);
             }
 
+            SeparateOverlappingBranches(moved);
+
             foreach (var c in _connectors.Where(c => moved.Contains(c.FromLink) || moved.Contains(c.ToLink)))
             {
                 c.Geometry = ConnectorGeometry(_linkById[c.FromLink].Lanes[c.FromLane].Geometry, _linkById[c.ToLink].Lanes[c.ToLane].Geometry);
+            }
+        }
+
+        /// <summary>
+        /// Safety guard for forks and merges where OSM centrelines diverge too slowly or curve back toward the
+        /// adjacent carriageway: pushes the secondary/ramp branch outward so its road surface and edge markings stay
+        /// clear of the main road.
+        /// </summary>
+        private void SeparateOverlappingBranches(HashSet<string> moved)
+        {
+            const double seamMargin = 0.20;
+
+            static (Vec3 Closest, Vec3 Dir) ProjectOnto(Vec3 p, IReadOnlyList<Vec3> line)
+            {
+                var bestDistSq = double.PositiveInfinity;
+                var bestClosest = line[0];
+                var bestDir = (line[1] - line[0]).PlanarNormalized();
+                for (var i = 1; i < line.Count; i++)
+                {
+                    var a = line[i - 1];
+                    var b = line[i];
+                    var ab = b - a;
+                    var lenSq = (ab.X * ab.X) + (ab.Y * ab.Y);
+                    var t = lenSq < 1e-12 ? 0.0 : Math.Clamp((((p.X - a.X) * ab.X) + ((p.Y - a.Y) * ab.Y)) / lenSq, 0.0, 1.0);
+                    var proj = a + (ab * t);
+                    var dx = p.X - proj.X;
+                    var dy = p.Y - proj.Y;
+                    var dSq = (dx * dx) + (dy * dy);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        bestClosest = proj;
+                        bestDir = lenSq < 1e-12 ? bestDir : ab.PlanarNormalized();
+                    }
+                }
+
+                return (bestClosest, bestDir);
+            }
+
+            foreach (var g in _nodes.Values)
+            {
+                if (g.Node!.Control is NodeControl.Roundabout or NodeControl.Boundary
+                    || g.Incoming.Concat(g.Outgoing).Any(l => l.OppositeLinkId is not null))
+                {
+                    continue;
+                }
+
+                List<Link> branches;
+                Link trunk;
+                bool atStart;
+                if (g.Incoming.Count == 1 && g.Outgoing.Count >= 2)
+                {
+                    trunk = g.Incoming[0];
+                    var dir = Polyline.Direction(trunk.Geometry, atEnd: true);
+                    branches = g.Outgoing.OrderByDescending(o => Polyline.SignedAngle(dir, Polyline.Direction(o.Geometry, atEnd: false))).ToList();
+                    atStart = true;
+                }
+                else if (g.Outgoing.Count == 1 && g.Incoming.Count >= 2)
+                {
+                    trunk = g.Outgoing[0];
+                    var dir = Polyline.Direction(trunk.Geometry, atEnd: false);
+                    branches = g.Incoming.OrderByDescending(i => Polyline.SignedAngle(Polyline.Direction(i.Geometry, atEnd: true), dir)).ToList();
+                    atStart = false;
+                }
+                else
+                {
+                    continue;
+                }
+
+                for (var b = 0; b < branches.Count - 1; b++)
+                {
+                    var left = branches[b];
+                    var right = branches[b + 1];
+                    if (left.Layer != right.Layer || left.Geometry.Count < 2 || right.Geometry.Count < 2)
+                    {
+                        continue;
+                    }
+
+                    // Only separate branches that have distinct lanes at the fork/merge (e.g. 3L -> 2L + 1L or
+                    // 2L + 1L -> 3L); a ramp merging directly into an existing lane (2L + 1L -> 2L) intentionally
+                    // overlaps the rightmost lane at the merge.
+                    if (trunk.TotalWidth + 0.5 < left.TotalWidth + right.TotalWidth)
+                    {
+                        continue;
+                    }
+
+                    // Keep the higher-ranked (or wider) main carriageway fixed and push the ramp/secondary branch.
+                    var rightIsMover = RoadClasses.Rank(left.RoadClass) > RoadClasses.Rank(right.RoadClass)
+                        || (RoadClasses.Rank(left.RoadClass) == RoadClasses.Rank(right.RoadClass) && left.TotalWidth >= right.TotalWidth);
+                    var reference = rightIsMover ? left : right;
+                    var mover = rightIsMover ? right : left;
+                    var sideSign = rightIsMover ? 1.0 : -1.0;
+                    var minClearance = ((left.TotalWidth + right.TotalWidth) / 2.0) + seamMargin;
+
+                    var pts = mover.Geometry.ToList();
+                    var changed = false;
+                    var farIndex = atStart ? pts.Count - 1 : 0;
+
+                    double EnforceAt(int idx)
+                    {
+                        var (closest, dir) = ProjectOnto(pts[idx], reference.Geometry);
+                        if (Math.Abs(pts[idx].Z - closest.Z) > 2.5)
+                        {
+                            return 0.0;
+                        }
+
+                        var outward = dir.RightNormal() * sideSign;
+                        var signed = ((pts[idx].X - closest.X) * outward.X) + ((pts[idx].Y - closest.Y) * outward.Y);
+                        if (signed < minClearance)
+                        {
+                            var push = minClearance - signed;
+                            pts[idx] += outward * push;
+                            return push;
+                        }
+
+                        return 0.0;
+                    }
+
+                    for (var i = 1; i < pts.Count - 1; i++)
+                    {
+                        if (EnforceAt(i) > 1e-4)
+                        {
+                            changed = true;
+                        }
+                    }
+
+                    // If the far endpoint of the ramp also clips into the main carriageway at a plain degree-2
+                    // joint, push it outward and taper that exact 2D displacement smoothly along the continuation
+                    // link so both pieces meet seamlessly at the exact same point.
+                    var farJoint = _byNodeId[atStart ? mover.To : mover.From];
+                    var farContinuation = farJoint.Node!.Control == NodeControl.None
+                        && farJoint.Incoming.Count == 1
+                        && farJoint.Outgoing.Count == 1
+                        ? (atStart ? farJoint.Outgoing[0] : farJoint.Incoming[0])
+                        : null;
+                    if (farContinuation is { OppositeLinkId: null })
+                    {
+                        var beforeFar = pts[farIndex];
+                        var farPush = EnforceAt(farIndex);
+                        if (farPush > 1e-4)
+                        {
+                            changed = true;
+                            var delta = new Vec3(pts[farIndex].X - beforeFar.X, pts[farIndex].Y - beforeFar.Y, 0);
+                            var contPts = farContinuation.Geometry.ToList();
+                            var contLen = Polyline.PlanarLength(contPts);
+                            var contTaper = Math.Min(BranchTaperMetres, contLen);
+                            var sAcc = 0.0;
+                            for (var k = 0; k < contPts.Count; k++)
+                            {
+                                if (k > 0)
+                                {
+                                    sAcc += (contPts[k] - contPts[k - 1]).PlanarLength;
+                                }
+
+                                var distFromJoint = atStart ? sAcc : contLen - sAcc;
+                                var t = contTaper <= 1e-6 ? 0.0 : Math.Clamp(1.0 - (distFromJoint / contTaper), 0.0, 1.0);
+                                var ease = t * t * (3.0 - (2.0 * t));
+                                if (ease > 0)
+                                {
+                                    contPts[k] += delta * ease;
+                                }
+                            }
+
+                            farContinuation.Geometry = contPts;
+                            LayLanes(farContinuation);
+                            moved.Add(farContinuation.Id);
+                        }
+                    }
+
+                    if (changed)
+                    {
+                        // Gentle Laplacian smoothing on interior points while re-enforcing the clearance bound.
+                        for (var pass = 0; pass < 2; pass++)
+                        {
+                            for (var i = 1; i < pts.Count - 1; i++)
+                            {
+                                var avg = (pts[i - 1] + pts[i + 1]) * 0.5;
+                                pts[i] = new Vec3((pts[i].X * 0.65) + (avg.X * 0.35), (pts[i].Y * 0.65) + (avg.Y * 0.35), pts[i].Z);
+                                EnforceAt(i);
+                            }
+                        }
+
+                        mover.Geometry = pts;
+                        LayLanes(mover);
+                        moved.Add(mover.Id);
+                    }
+                }
             }
         }
 
@@ -1705,6 +1897,44 @@ public static class NetworkCompiler
             var groupOfLink = new Dictionary<string, int>(StringComparer.Ordinal);
             var plans = new List<(GraphNode G, double Cycle, List<SignalGroup> Groups, Dictionary<string, int> GroupOf)>();
             var entries = new Dictionary<string, List<(Link Link, int Axis)>>(StringComparer.Ordinal);
+
+            bool ContinuesOnSameRoad(Link link) =>
+                _connectors.Any(c =>
+                    c.FromLink == link.Id
+                    && c.Turn == Turn.Through
+                    && _linkById[c.ToLink] is var next
+                    && next.RoadClass == link.RoadClass
+                    && (link.Name is null || string.Equals(next.Name, link.Name, StringComparison.Ordinal)));
+
+            bool IsTurnOnlyApproach(Link link) =>
+                link.Lanes.Count > 0
+                && link.Lanes.All(l => l.Turns != TurnMarkings.None && (l.Turns & TurnMarkings.Through) == 0);
+
+            // Pick each cluster's reference axis from its highest-priority through approach so the main road
+            // is consistently axis 0 (phase 1) instead of depending on node ordering.
+            foreach (var clusterGroup in signalNodes.GroupBy(n => cluster[n.Node!.Id], StringComparer.Ordinal))
+            {
+                var external = clusterGroup
+                    .SelectMany(g => g.Incoming.Where(l => !internalLink(l) && byNode[g.Node!.Id].Any(c => c.FromLink == l.Id)))
+                    .ToList();
+                var candidates = external.Count > 0
+                    ? external
+                    : clusterGroup.SelectMany(g => g.Incoming.Where(l => byNode[g.Node!.Id].Any(c => c.FromLink == l.Id))).ToList();
+                if (candidates.Count == 0)
+                {
+                    continue;
+                }
+
+                var reference = candidates
+                    .OrderByDescending(l => RoadClasses.Rank(l.RoadClass))
+                    .ThenByDescending(ContinuesOnSameRoad)
+                    .ThenBy(IsTurnOnlyApproach)
+                    .ThenByDescending(l => l.Lanes.Count)
+                    .ThenBy(l => l.Id, StringComparer.Ordinal)
+                    .First();
+                axes[clusterGroup.Key] = Polyline.Direction(reference.Geometry, atEnd: true);
+            }
+
             foreach (var g in signalNodes)
             {
                 var node = g.Node!;
@@ -1715,13 +1945,7 @@ public static class NetworkCompiler
                 }
 
                 var root = cluster[node.Id];
-                var clustered = signalNodes.Count(n => cluster[n.Node!.Id] == root) > 1;
-                if (!axes.TryGetValue(root, out var axis))
-                {
-                    var reference = approaches.FirstOrDefault(l => !internalLink(l)) ?? approaches[0];
-                    axis = Polyline.Direction(reference.Geometry, atEnd: true);
-                    axes[root] = axis;
-                }
+                var axis = axes[root];
 
                 var groupOf = approaches.ToDictionary(l => l.Id, l =>
                 {
@@ -1736,6 +1960,43 @@ public static class NetworkCompiler
 
                 rootEntries.AddRange(approaches.Where(l => !internalLink(l)).Select(l => (l, groupOf[l.Id])));
                 plans.Add((g, options.SignalCycleSeconds, [], groupOf));
+            }
+
+            (double First, double Second) AxisGreenSplit(string root, double available)
+            {
+                if (!entries.TryGetValue(root, out var rootEntries))
+                {
+                    return (available / 2, available / 2);
+                }
+
+                var a0 = rootEntries.Where(e => e.Axis == 0).Select(e => e.Link).ToList();
+                var a1 = rootEntries.Where(e => e.Axis == 1).Select(e => e.Link).ToList();
+                if (a0.Count == 0 || a1.Count == 0)
+                {
+                    return (available / 2, available / 2);
+                }
+
+                var rank0 = a0.Max(l => RoadClasses.Rank(l.RoadClass));
+                var rank1 = a1.Max(l => RoadClasses.Rank(l.RoadClass));
+                var cont0 = a0.Any(ContinuesOnSameRoad);
+                var cont1 = a1.Any(ContinuesOnSameRoad);
+                var turn0 = a0.All(IsTurnOnlyApproach);
+                var turn1 = a1.All(IsTurnOnlyApproach);
+                var lanes0 = a0.Max(l => l.Lanes.Count);
+                var lanes1 = a1.Max(l => l.Lanes.Count);
+
+                if (rank0 == rank1 && cont0 == cont1 && turn0 == turn1 && lanes0 == lanes1)
+                {
+                    return (available / 2, available / 2);
+                }
+
+                var minRank = Math.Min(rank0, rank1);
+                var w0 = (1.0 + (0.35 * (rank0 - minRank))) * (cont0 ? 1.25 : 1.0) * (turn0 ? 0.70 : 1.0) * Math.Sqrt(Math.Max(1, lanes0));
+                var w1 = (1.0 + (0.35 * (rank1 - minRank))) * (cont1 ? 1.25 : 1.0) * (turn1 ? 0.70 : 1.0) * Math.Sqrt(Math.Max(1, lanes1));
+                var share0 = Math.Clamp(w0 / (w0 + w1), 0.30, 0.70);
+                var minPhase = Math.Min(12.0, available / 2);
+                var g0 = Math.Clamp(Math.Round(available * share0), minPhase, available - minPhase);
+                return (g0, available - g0);
             }
 
             var leftTurns = entries
@@ -1778,12 +2039,14 @@ public static class NetworkCompiler
                 {
                     // The oncoming traffic stops first, the approach with the left turners goes on until the end.
                     var clearance = options.AmberSeconds + options.AllRedSeconds;
-                    var phase = (cycle - options.LeftTurnGreenSeconds - (3 * clearance)) / 2;
+                    var available = cycle - options.LeftTurnGreenSeconds - (3 * clearance);
+                    var (phase0, phase1) = AxisGreenSplit(root, available);
+                    var phases = new[] { phase0, phase1 };
                     var start = 0.0;
                     var longGreen = new GreenInterval(0, 0);
                     for (var axis = 0; axis < 2; axis++)
                     {
-                        var end = start + phase;
+                        var end = start + phases[axis];
                         groups.Add(new SignalGroup($"{node.Id}:g{(axis == 0 ? "0" : "1")}", [new GreenInterval(start, end)], options.AmberSeconds));
                         if (axis == left.Axis)
                         {
@@ -1798,10 +2061,11 @@ public static class NetworkCompiler
                 }
                 else
                 {
-                    var phase = (cycle - (2 * (options.AmberSeconds + options.AllRedSeconds))) / 2;
-                    var secondStart = phase + options.AmberSeconds + options.AllRedSeconds;
-                    groups.Add(new SignalGroup($"{node.Id}:g0", [new GreenInterval(0, phase)], options.AmberSeconds));
-                    groups.Add(new SignalGroup($"{node.Id}:g1", [new GreenInterval(secondStart, secondStart + phase)], options.AmberSeconds));
+                    var clearance = options.AmberSeconds + options.AllRedSeconds;
+                    var (phase0, phase1) = AxisGreenSplit(root, cycle - (2 * clearance));
+                    var secondStart = phase0 + clearance;
+                    groups.Add(new SignalGroup($"{node.Id}:g0", [new GreenInterval(0, phase0)], options.AmberSeconds));
+                    groups.Add(new SignalGroup($"{node.Id}:g1", [new GreenInterval(secondStart, secondStart + phase1)], options.AmberSeconds));
                 }
 
                 foreach (var (link, group) in groupOf)
@@ -1816,24 +2080,40 @@ public static class NetworkCompiler
             const int longGroup = 2;
             var longLanes = leftTurns.Values.Where(p => p is not null).SelectMany(p => p!.Value.Lanes).ToHashSet();
 
-            // Movements out of short links inside a junction follow the movements into them (#117): one phase, or
-            // a group that is always green when the link is fed in both phases.
+            // Movements out of short links inside a junction follow the movements into them (#117) per lane:
+            // one phase, or a group that is always green only for lanes fed in multiple phases.
             const int always = -1;
+            var groupOfLane = new Dictionary<(string Link, int Lane), int>();
+            foreach (var (g, _, _, groupOf) in plans)
+            {
+                foreach (var link in g.Incoming.Where(l => groupOf.ContainsKey(l.Id)))
+                {
+                    foreach (var lane in link.Lanes)
+                    {
+                        groupOfLane[(link.Id, lane.Index)] = longLanes.Contains((link.Id, lane.Index))
+                            ? longGroup
+                            : groupOf[link.Id];
+                    }
+                }
+            }
+
             // Feeders are found back through further short links and nodes without signals (#126: B3 Krems,
-            // signal → 1 m → priority node → 1 m → signal).
-            List<int> FeederGroups(Link link, string root, int depth)
+            // signal → 1 m → priority node → 1 m → signal), tracking exact (link, lane) connectivity so an
+            // independent turn lane does not inherit always-green from an adjacent through lane.
+            List<int> FeederGroups(Link link, int laneIndex, string root, int depth)
             {
                 var result = new List<int>();
-                foreach (var c in _connectors.Where(c => c.ToLink == link.Id))
+                foreach (var c in _connectors.Where(c => c.ToLink == link.Id && c.ToLane == laneIndex))
                 {
                     var from = _linkById[c.FromLink];
-                    if (cluster.TryGetValue(link.From, out var r) && r == root && groupOfLink.TryGetValue(from.Id, out var group))
+                    if (cluster.TryGetValue(link.From, out var r) && r == root
+                        && groupOfLane.TryGetValue((from.Id, c.FromLane), out var group))
                     {
-                        result.Add(longLanes.Contains((from.Id, c.FromLane)) ? longGroup : group);
+                        result.Add(group);
                     }
                     else if (depth > 0 && !cluster.ContainsKey(link.From) && from.Length < options.SignalChainMetres)
                     {
-                        result.AddRange(FeederGroups(from, root, depth - 1));
+                        result.AddRange(FeederGroups(from, c.FromLane, root, depth - 1));
                     }
                 }
 
@@ -1847,11 +2127,16 @@ public static class NetworkCompiler
                     var root = cluster[g.Node!.Id];
                     foreach (var link in g.Incoming.Where(l => groupOf.ContainsKey(l.Id) && l.Length < options.SignalChainMetres))
                     {
-                        var feeders = FeederGroups(link, root, 3);
-                        if (feeders.Count > 0)
+                        foreach (var lane in link.Lanes)
                         {
-                            // A custom plan of the node before may have phases this node does not have.
-                            groupOf[link.Id] = groupOfLink[link.Id] = feeders.Count == 1 && feeders[0] < groups.Count ? feeders[0] : always;
+                            var feeders = FeederGroups(link, lane.Index, root, 3);
+                            if (feeders.Count > 0)
+                            {
+                                // A custom plan of the node before may have phases this node does not have.
+                                groupOfLane[(link.Id, lane.Index)] = feeders.Count == 1 && feeders[0] >= 0 && feeders[0] < groups.Count
+                                    ? feeders[0]
+                                    : always;
+                            }
                         }
                     }
                 }
@@ -1860,15 +2145,27 @@ public static class NetworkCompiler
             foreach (var (g, cycle, groups, groupOf) in plans)
             {
                 var node = g.Node!;
-                if (groupOf.ContainsValue(always))
+                var nodeConnectors = byNode[node.Id].ToList();
+                var needsAlways = false;
+                foreach (var c in nodeConnectors)
                 {
-                    groups.Add(new SignalGroup($"{node.Id}:ga", [new GreenInterval(0, cycle)], options.AmberSeconds));
+                    var group = groupOfLane.TryGetValue((c.FromLink, c.FromLane), out var laneGroup)
+                        ? laneGroup
+                        : groupOf.GetValueOrDefault(c.FromLink);
+                    if (group == always)
+                    {
+                        needsAlways = true;
+                        c.SignalGroup = $"{node.Id}:ga";
+                    }
+                    else
+                    {
+                        c.SignalGroup = $"{node.Id}:g{group.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                    }
                 }
 
-                foreach (var c in byNode[node.Id])
+                if (needsAlways)
                 {
-                    var group = longLanes.Contains((c.FromLink, c.FromLane)) ? longGroup : groupOf.GetValueOrDefault(c.FromLink);
-                    c.SignalGroup = group == always ? $"{node.Id}:ga" : $"{node.Id}:g{group.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                    groups.Add(new SignalGroup($"{node.Id}:ga", [new GreenInterval(0, cycle)], options.AmberSeconds));
                 }
 
                 var offset = g.OsmId is { } oid && overrides.SignalPlans.TryGetValue(oid, out var p2) ? p2.Offset : 0;

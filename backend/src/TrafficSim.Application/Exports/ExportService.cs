@@ -26,6 +26,29 @@ public sealed class ExportService(ScenarioService scenarios)
         return GeoJson(package, metrics: null);
     }
 
+    /// <summary>Full compiled world package and scenario metadata as JSON for debugging and offline replay.</summary>
+    public async Task<string> WorldJsonAsync(Guid scenarioId, CancellationToken cancellationToken)
+    {
+        var scenario = await scenarios.GetAsync(scenarioId, cancellationToken).ConfigureAwait(false);
+        var compiled = await scenarios.CompileAsync(scenario.BaselineId, scenario.Changeset, cancellationToken).ConfigureAwait(false);
+        var package = NetworkPackageWriter.DeserializeGzip(compiled.GzipPackage);
+        var envelope = new
+        {
+            format = "trafficsim-world-v1",
+            license = License,
+            scenario = new
+            {
+                id = scenario.Id,
+                name = scenario.Name,
+                baselineId = scenario.BaselineId,
+                changeset = scenario.Changeset,
+                demand = scenario.DemandJson is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(scenario.DemandJson),
+            },
+            world = package,
+        };
+        return JsonSerializer.Serialize(envelope, NetworkPackage.JsonOptions);
+    }
+
     public async Task<string> RunLinksGeoJsonAsync(Guid runId, CancellationToken cancellationToken)
     {
         var run = await scenarios.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);

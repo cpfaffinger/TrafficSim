@@ -41,6 +41,7 @@ export function renderRoads(pkg: NetworkPackage): NetworkPackage & { tapers: Set
     if (degree.get(c.node) !== 2 || seams.has(c.node) || c.turn !== 'through') continue;
     const a = byId.get(c.fromLink), b = byId.get(c.toLink);
     if (!a || !b || a === b || a.structure !== 'none' || b.structure !== 'none') continue;
+    if (a.assumed.includes('taperEnd') || b.assumed.includes('taperStart')) continue;
     const delta = linkWidth(b) - linkWidth(a);
     const p = a.geometry.at(-1)!, q = b.geometry[0]!;
     if (Math.abs(delta) < 1 || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1) continue;

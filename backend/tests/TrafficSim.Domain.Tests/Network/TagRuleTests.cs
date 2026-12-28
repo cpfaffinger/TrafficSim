@@ -304,5 +304,8 @@ public class GradeSeparationRuleTests
         Assert.Equal(0, GradeSeparationRule.Profile(200, 200, 0, 0, 6), 6);
         Assert.InRange(GradeSeparationRule.Profile(40, 200, 0, 0, 6), 0.1, 5.9);
         Assert.Equal(3, GradeSeparationRule.Profile(0, 0, 3, 0, 6));
+        // A single-ended tunnel or bridge ramp can use the whole approach.
+        Assert.Equal(-3, GradeSeparationRule.Profile(40, 80, 0, -6, -6), 6);
+        Assert.Equal(3, GradeSeparationRule.Profile(40, 80, 6, 0, 6), 6);
     }
 }

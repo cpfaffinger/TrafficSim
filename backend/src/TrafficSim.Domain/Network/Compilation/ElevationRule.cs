@@ -41,7 +41,7 @@ public static class ElevationRule
         var endGround = Ground(terrain, points[^1]);
         var smoothStart = followsTerrain ? Smoothed(points, length, 0, terrain) : 0;
         var smoothEnd = followsTerrain ? Smoothed(points, length, length, terrain) : 0;
-        return SampleDistances(points).Select(d =>
+        return SampleDistances(points, followsTerrain ? SampleStep : Math.Min(SampleStep, length / 10)).Select(d =>
         {
             var t = length > 0 ? d / length : 0;
             var ground = followsTerrain
@@ -75,14 +75,14 @@ public static class ElevationRule
     }
 
     /// <summary>Distances of the original vertices plus intermediate samples every <see cref="SampleStep"/> metres.</summary>
-    private static List<double> SampleDistances(IReadOnlyList<Vec3> points)
+    private static List<double> SampleDistances(IReadOnlyList<Vec3> points, double step)
     {
         var distances = new List<double> { 0 };
         var acc = 0.0;
         for (var i = 1; i < points.Count; i++)
         {
             var seg = (points[i] - points[i - 1]).PlanarLength;
-            for (var d = SampleStep; d < seg - 1e-6; d += SampleStep)
+            for (var d = step; d < seg - 1e-6; d += step)
             {
                 distances.Add(acc + d);
             }

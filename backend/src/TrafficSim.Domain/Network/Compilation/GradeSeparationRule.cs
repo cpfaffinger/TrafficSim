@@ -42,7 +42,7 @@ public static class GradeSeparationRule
 
     /// <summary>
     /// Elevation along a link: starts and ends at its nodes' elevations and reaches the link's own layer
-    /// in between, with ramps of up to 40 % of the length (max 100 m) at each end.
+    /// in between. A single ramp may use the full length, opposing ramps meet at the midpoint.
     /// </summary>
     public static double Profile(double distance, double length, double startZ, double endZ, double layerZ)
     {
@@ -51,7 +51,8 @@ public static class GradeSeparationRule
             return startZ;
         }
 
-        var ramp = Math.Min(0.4 * length, 100);
+        var bothEnds = Math.Abs(startZ - layerZ) > 1e-9 && Math.Abs(endZ - layerZ) > 1e-9;
+        var ramp = Math.Min(bothEnds ? length / 2 : length, 100);
         var fromStart = Smooth(1 - Math.Clamp(distance / ramp, 0, 1));
         var fromEnd = Smooth(1 - Math.Clamp((length - distance) / ramp, 0, 1));
         return layerZ + ((startZ - layerZ) * fromStart) + ((endZ - layerZ) * fromEnd);
@@ -63,6 +64,11 @@ public static class GradeSeparationRule
         ArgumentNullException.ThrowIfNull(points);
         var length = Polyline.PlanarLength(points);
         var flat = Math.Abs(startZ - layerZ) < 1e-9 && Math.Abs(endZ - layerZ) < 1e-9;
+        if (!flat)
+        {
+            step = Math.Min(step, length / 10);
+        }
+
         var distances = new List<double>();
         var acc = 0.0;
         for (var i = 0; i < points.Count; i++)

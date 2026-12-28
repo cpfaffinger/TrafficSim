@@ -54,6 +54,23 @@ public class PolylineTests
     }
 
     [Fact]
+    public void Offset_preserves_cut_points_without_reversed_legs_at_either_end()
+    {
+        Vec3[] path = [new(0, 0), new(0.1, 0), new(10, 10), new(10, 10.1)];
+        var lane = Polyline.Offset(path, -2);
+        Assert.Equal(new Vec3(0, 2), lane[0]);
+        Assert.Equal(new Vec3(8, 10.1), lane[^1]);
+        Assert.All(lane.Zip(lane.Skip(1)), pair => Assert.True(pair.Second.X + pair.Second.Y > pair.First.X + pair.First.Y));
+    }
+
+    [Fact]
+    public void Balanced_turn_tracks_a_quarter_circle()
+    {
+        var curve = Polyline.Bezier(new Vec3(0, 0), new Vec3(1, 0), new Vec3(10, 10), new Vec3(0, 1));
+        Assert.All(curve, p => Assert.InRange((p - new Vec3(0, 10)).PlanarLength, 9.99, 10.01));
+    }
+
+    [Fact]
     public void Vector_helpers()
     {
         var v = new Vec3(3, 4, 12);

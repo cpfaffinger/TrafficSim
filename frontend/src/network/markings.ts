@@ -111,11 +111,17 @@ export interface MarkingTargets {
 }
 
 export function buildMarkings(ctx: BuildContext, out: MarkingTargets, tapers: ReadonlySet<string> = new Set()): void {
-  for (const id of tapers) {
-    const turn = ctx.connectorsByNode.get(id)![0]!;
-    const a = linkEdges(ctx.links.get(turn.fromLink)!);
-    const b = linkEdges(ctx.links.get(turn.toLink)!);
-    paintLine(out.markings, [a.left.at(-1)!, b.left[0]!], EDGE_INSET, EDGE_LINE_WIDTH, (len) => [[0, len]]);
+  const painted = new Set<string>();
+  for (const turn of ctx.pkg.connectors) {
+    if (painted.has(turn.fromLink)) continue;
+    const from = ctx.links.get(turn.fromLink)!;
+    const to = ctx.links.get(turn.toLink)!;
+    if (!tapers.has(turn.node) && !from.assumed.includes('taperEnd') && !to.assumed.includes('taperStart')) continue;
+    painted.add(from.id);
+    const a = linkEdges(from), b = linkEdges(to);
+    if (!from.oppositeLink) {
+      paintLine(out.markings, [a.left.at(-1)!, b.left[0]!], EDGE_INSET, EDGE_LINE_WIDTH, (len) => [[0, len]]);
+    }
     paintLine(out.markings, [a.right.at(-1)!, b.right[0]!], -EDGE_INSET, EDGE_LINE_WIDTH, (len) => [[0, len]]);
   }
   for (const link of ctx.pkg.links) {

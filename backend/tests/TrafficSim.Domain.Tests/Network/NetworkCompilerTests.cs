@@ -1114,6 +1114,55 @@ public class NetworkCompilerTests
     }
 
     [Fact]
+    public void Turn_pocket_on_a_two_way_road_only_widens_the_affected_direction()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -100, 0).Node(2, 0, 0).Node(3, 100, 0)
+            .Way(10, [1, 2], ("highway", "primary"), ("lanes", "2"))
+            .Way(11, [2, 3], ("highway", "primary"), ("lanes", "3"), ("lanes:forward", "2"), ("lanes:backward", "1"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+        var joint = net.Nodes.Single(n => n.OsmId == 2);
+        var incoming = net.Links.Single(l => l.OsmWayId == 10 && l.To == joint.Id);
+        var reverse = net.Links.Single(l => l.OsmWayId == 10 && l.From == joint.Id);
+        Assert.True(incoming.Geometry[^1].X < joint.Position.X - 9);
+        Assert.Equal(joint.Position.X, reverse.Geometry[0].X, 3);
+    }
+
+    [Fact]
+    public void Curved_two_to_four_lane_widening_reserves_forward_space_for_every_movement()
+    {
+        var b = new OsmBuilder()
+            .Node(1, -100, 0).Node(2, 0, 0).Node(3, 100, 5)
+            .Way(10, [1, 2], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(11, [2, 3], ("highway", "primary"), ("oneway", "yes"), ("lanes", "4"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+        var turns = net.Connectors.Where(c => c.NodeId == net.Nodes.Single(n => n.OsmId == 2).Id).ToList();
+        Assert.Equal(4, turns.Select(c => c.ToLane).Distinct().Count());
+        foreach (var turn in turns)
+        {
+            Assert.True(turn.Geometry[^1].X - turn.Geometry[0].X > 9);
+            Assert.All(turn.Geometry.Zip(turn.Geometry.Skip(1)), pair => Assert.True(pair.Second.X > pair.First.X));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Shared_lane_ramp_gets_a_forward_transition_for_both_merge_and_exit(bool merge)
+    {
+        var b = new OsmBuilder()
+            .Node(1, -150, 0).Node(2, 0, 0).Node(3, 150, 0).Node(4, merge ? -100 : 100, -12)
+            .Way(10, [1, 2], ("highway", "motorway"), ("lanes", "2"))
+            .Way(11, [2, 3], ("highway", "motorway"), ("lanes", "2"))
+            .Way(12, merge ? [4, 2] : [2, 4], ("highway", "motorway_link"), ("oneway", "yes"));
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+        var ramp = net.Links.Single(l => l.OsmWayId == 12);
+        var turns = net.Connectors.Where(c => c.FromLink == ramp.Id || c.ToLink == ramp.Id).ToList();
+        Assert.NotEmpty(turns);
+        Assert.All(turns, c => Assert.True(c.Geometry[^1].X - c.Geometry[0].X > 8));
+    }
+
+    [Fact]
     public void One_way_lane_count_transition_aligns_continuing_lanes_and_avoids_backwards_connector_loops()
     {
         var b = new OsmBuilder()
@@ -1133,13 +1182,17 @@ public class NetworkCompilerTests
         {
             var fromEnd = wide.Lanes[lane].Geometry[^1];
             var toStart = narrow.Lanes[lane].Geometry[0];
-            Assert.True((toStart - fromEnd).PlanarLength < 0.05, $"lane {lane} jumped by {(toStart - fromEnd).PlanarLength:F2} m");
+            Assert.InRange(toStart.X - fromEnd.X, 9.9, 10.1);
+            Assert.InRange(Math.Abs(toStart.Y - fromEnd.Y), 0, 0.05);
+            var path = conns.Single(c => c.FromLane == lane && c.ToLane == lane).Geometry;
+            Assert.Equal(fromEnd, path[0]);
+            Assert.Equal(toStart, path[^1]);
         }
 
         // No connector at the transition produces a backwards-looping Bezier curve.
         foreach (var c in conns)
         {
-            Assert.Equal(2, c.Geometry.Count);
+            Assert.True(c.Geometry.Count > 2);
             for (var i = 0; i < c.Geometry.Count - 1; i++)
             {
                 var dx = c.Geometry[i + 1].X - c.Geometry[i].X;

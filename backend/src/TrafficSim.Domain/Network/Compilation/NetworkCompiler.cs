@@ -899,15 +899,10 @@ public static class NetworkCompiler
             }
         }
 
-        /// <summary>
-        /// Rings of small roundabouts (centre line under <see cref="CompilerOptions.TightRoundaboutMetres"/>,
-        /// about 22 m across) are too tight for articulated trucks (RVS 03.05.14: at least ~26 m outer
-        /// diameter): they get an assumed length limit unless the way has one (#125). Runs on the
-        /// untrimmed geometry.
-        /// </summary>
         /// <summary>Lane centrelines of a link from its centreline.</summary>
         private void LayLanes(Link link)
         {
+            link.Geometry = Polyline.CleanEnds(link.Geometry);
             var gap = _bothWaysGap[link];
             var leftEdge = gap >= 0 ? gap : -link.TotalWidth / 2;
             var leftOf = 0.0;
@@ -1031,13 +1026,9 @@ public static class NetworkCompiler
                         continue;
                     }
 
-                    // Only separate branches that have distinct lanes at the fork/merge (e.g. 3L -> 2L + 1L or
-                    // 2L + 1L -> 3L); a ramp merging directly into an existing lane (2L + 1L -> 2L) intentionally
-                    // overlaps the rightmost lane at the merge.
-                    if (trunk.TotalWidth + 0.5 < left.TotalWidth + right.TotalWidth)
-                    {
-                        continue;
-                    }
+                    // Where a ramp shares a lane, ease the clearance in from the merge point
+                    // instead of allowing an overlap along the entire branch.
+                    var sharedLane = trunk.TotalWidth + 0.5 < left.TotalWidth + right.TotalWidth;
 
                     // Keep the higher-ranked (or wider) main carriageway fixed and push the ramp/secondary branch.
                     var rightIsMover = RoadClasses.Rank(left.RoadClass) > RoadClasses.Rank(right.RoadClass)
@@ -1061,9 +1052,12 @@ public static class NetworkCompiler
 
                         var outward = dir.RightNormal() * sideSign;
                         var signed = ((pts[idx].X - closest.X) * outward.X) + ((pts[idx].Y - closest.Y) * outward.Y);
-                        if (signed < minClearance)
+                        var distance = (pts[idx] - (atStart ? pts[0] : pts[^1])).PlanarLength;
+                        var t = sharedLane ? Math.Clamp(distance / 20, 0, 1) : 1;
+                        var required = minClearance * t * t * (3 - (2 * t));
+                        if (signed < required)
                         {
-                            var push = minClearance - signed;
+                            var push = required - signed;
                             pts[idx] += outward * push;
                             return push;
                         }
@@ -1222,7 +1216,7 @@ public static class NetworkCompiler
                     var angle = Polyline.SignedAngle(
                         Polyline.Direction(incoming.Geometry, atEnd: true),
                         Polyline.Direction(outgoing.Geometry, atEnd: false));
-                    if (Math.Abs(angle) < 25 * Math.PI / 180)
+                    if (Math.Abs(angle) < 25)
                     {
                         static double LaneOffset(Link link, int laneIndex)
                         {
@@ -1289,6 +1283,12 @@ public static class NetworkCompiler
         /// <summary>Branches shorter than this carry their shift whole onto the piece before or after.</summary>
         private const double ShortBranchMetres = 20;
 
+        /// <summary>
+        /// Rings of small roundabouts (centre line under <see cref="CompilerOptions.TightRoundaboutMetres"/>,
+        /// about 22 m across) are too tight for articulated trucks (RVS 03.05.14: at least ~26 m outer
+        /// diameter): they get an assumed length limit unless the way has one (#125). Runs on the
+        /// untrimmed geometry.
+        /// </summary>
         private void LimitTightRoundabouts()
         {
             var ring = _links.Where(l => l.Roundabout).ToList();
@@ -1379,6 +1379,38 @@ public static class NetworkCompiler
                 {
                     trims[(ends[i].Link, ends[i].AtStart)] = Math.Min(trim[i], maxTrim);
                 }
+            }
+
+            // A plain change of width has no intersection radius. Reserve distance on the
+            // narrow arm for continuing, merging and newly available lanes to fan out.
+            foreach (var g in _nodes.Values.Where(g => g.Node!.Control == NodeControl.None && g.Pieces.Count == 2))
+            {
+                foreach (var a in g.Incoming)
+                {
+                    var b = g.Outgoing.FirstOrDefault(l => l.Id != a.OppositeLinkId);
+                    if (b is null || b == a || (a.OppositeLinkId is null) != (b.OppositeLinkId is null))
+                    {
+                        continue;
+                    }
+
+                    ReserveTaper(a, b);
+                }
+            }
+
+            void ReserveTaper(Link a, Link b)
+            {
+                var widthChange = b.TotalWidth - a.TotalWidth;
+                if (a.Structure != Structure.None
+                    || b.Structure != Structure.None || Math.Abs(widthChange) < 1
+                    || Math.Abs(Polyline.SignedAngle(Polyline.Direction(a.Geometry, true), Polyline.Direction(b.Geometry, false))) >= 25)
+                {
+                    return;
+                }
+
+                var narrow = widthChange > 0 ? a : b;
+                narrow.Assumed.Add(widthChange > 0 ? "taperEnd" : "taperStart");
+                var distance = Math.Min(20, Math.Max(10, Math.Abs(widthChange) * 2));
+                trims[(narrow, widthChange < 0)] = Math.Min(distance, Polyline.PlanarLength(narrow.Geometry) / 3);
             }
 
             return trims;

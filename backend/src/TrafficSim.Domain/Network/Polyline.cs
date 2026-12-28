@@ -127,7 +127,40 @@ public static class Polyline
             }
         }
 
-        return result;
+        return CleanEnds(result);
+    }
+
+    // A cut just before a bend can put an offset miter behind the first point (or beyond
+    // the last). Keep both anchors and drop the folded vertex, including zero-length legs.
+    internal static IReadOnlyList<Vec3> CleanEnds(IReadOnlyList<Vec3> points)
+    {
+        static bool Fold(Vec3 a, Vec3 b, Vec3 c)
+        {
+            var leg = b - a;
+            var next = c - b;
+            return leg.PlanarLength < 1 && ((leg.X * next.X) + (leg.Y * next.Y)) <= 0;
+        }
+
+        if (points.Count < 3)
+        {
+            return points;
+        }
+
+        var first = 1;
+        var last = points.Count - 2;
+        while (first <= last && Fold(points[0], points[first], points[first + 1]))
+        {
+            first++;
+        }
+
+        while (last >= first && Fold(points[^1], points[last], points[last - 1]))
+        {
+            last--;
+        }
+
+        return first == 1 && last == points.Count - 2
+            ? points
+            : [points[0], .. points.Skip(first).Take(last - first + 1), points[^1]];
     }
 
     /// <summary>
@@ -189,7 +222,18 @@ public static class Polyline
     /// <summary>Cubic Bézier between two lane ends, sampled into <paramref name="segments"/> pieces.</summary>
     public static IReadOnlyList<Vec3> Bezier(Vec3 start, Vec3 startDirection, Vec3 end, Vec3 endDirection, int segments = 8)
     {
-        var distance = (end - start).PlanarLength / 3;
+        var chord = end - start;
+        var length = chord.PlanarLength;
+        var distance = length / 3;
+        var unit = chord.PlanarNormalized();
+        var entry = SignedAngle(startDirection, unit);
+        var exit = SignedAngle(unit, endDirection);
+        if (Math.Abs(entry - exit) < 10 && Math.Abs(entry + exit) is > 10 and < 150)
+        {
+            // Cubic approximation of a circular arc: 4R/3 tan(turn/4).
+            var quarter = (entry + exit) * Math.PI / 720;
+            distance = length / (3 * Math.Pow(Math.Cos(quarter), 2));
+        }
         var p1 = start + (startDirection * distance);
         var p2 = end - (endDirection * distance);
         var result = new List<Vec3>(segments + 1);

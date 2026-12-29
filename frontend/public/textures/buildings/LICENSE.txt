@@ -1,0 +1,15 @@
+Building Facade & Roof Textures — CC0 1.0 Universal (Public Domain)
+===================================================================
+
+All textures in this directory are distributed under the Creative Commons Zero
+(CC0 1.0 Universal) Public Domain Dedication:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source: ambientCG (https://ambientcg.com)
+- facade-brick.jpg      <- Facade018A (Color)
+- facade-classic.jpg    <- Facade020A (Color)
+- facade-modern.jpg     <- Facade006  (Color)
+- facade-sandstone.jpg  <- Facade021A (Color)
+- roof-terracotta.jpg   <- RoofingTiles012A (Color)
+- roof-clay.jpg         <- RoofingTiles014A (Color)
+- roof-slate.jpg        <- RoofingTiles015A (Color)

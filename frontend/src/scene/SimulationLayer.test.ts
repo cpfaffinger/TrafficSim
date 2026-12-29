@@ -84,6 +84,12 @@ describe('SimulationLayer (#125)', () => {
     expect(layer.vehicleAt(rayDown(90, 0))).toBe(404);
     expect(layer.vehicleAt(rayDown(120, 0))).toBe(505);
 
+    // Toggling vehicle textures swaps bucket materials cleanly while preserving picking.
+    layer.vehicleTextures = false;
+    expect(layer.vehicleAt(rayDown(0, 0))).toBe(101);
+    layer.vehicleTextures = true;
+    expect(layer.vehicleAt(rayDown(0, 0))).toBe(101);
+
     // Toggling off 3D models seamlessly falls back to boxes without breaking picking.
     layer.use3dModels = false;
     expect(layer.vehicleAt(rayDown(60, 0))).toBe(303);

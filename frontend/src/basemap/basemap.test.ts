@@ -182,6 +182,15 @@ describe('basemap meshes', () => {
     }
     expect(outerWallTris).toBe(8);
     expect(courtyardWallTris).toBe(8);
+
+    // Textured wall and roof buckets carry world-metric UVs matching vertex counts.
+    const wallVerts = meshes.buildingWalls.reduce((s, m) => s + m.vertexCount, 0);
+    const roofVerts = meshes.buildingRoofs.reduce((s, m) => s + m.vertexCount, 0);
+    expect(wallVerts).toBeGreaterThan(0);
+    expect(roofVerts).toBeGreaterThan(0);
+    for (const m of [...meshes.buildingWalls, ...meshes.buildingRoofs]) {
+      expect(m.uvs.length).toBe(m.vertexCount * 2);
+    }
   });
 });
 

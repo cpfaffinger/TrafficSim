@@ -28,6 +28,7 @@ import { inspect, PackageIndex } from '../network/inspect';
 import { inspectVehicle } from '../network/vehicleInspect';
 import type { PickTarget } from '../network/meshData';
 import type { BBox, NetworkPackage } from '../network/types';
+import { BUILDING_TEXTURE_ATTRIBUTIONS } from '../basemap/basemapMeshes';
 import { NetworkScene, type BasemapStatus } from '../scene/NetworkScene';
 import { VEHICLE_MODEL_ATTRIBUTIONS } from '../scene/vehicleCatalogue';
 import { useNetworkSimulation } from './useNetworkSimulation';
@@ -112,7 +113,9 @@ export function NetworkViewer({
   const [demoError, setDemoError] = useState<string | null>(null);
   const [showTerrain, setShowTerrain] = useState(true);
   const [showSmartSignals, setShowSmartSignals] = useState(true);
+  const [showBuildingTextures, setShowBuildingTextures] = useState(true);
   const [showVehicleModels, setShowVehicleModels] = useState(true);
+  const [showVehicleTextures, setShowVehicleTextures] = useState(true);
   const [showStatusColors, setShowStatusColors] = useState(false);
   const [simSettings, setSimSettings] = useState<SimulationSettings>({
     demandScale: 100,
@@ -170,7 +173,9 @@ export function NetworkViewer({
   useEffect(() => sceneRef.current?.setBasemapVisible(showBasemap), [showBasemap]);
   useEffect(() => sceneRef.current?.setTerrainVisible(showTerrain), [showTerrain, pkg]);
   useEffect(() => sceneRef.current?.setSmartSignalsVisible(showSmartSignals), [showSmartSignals]);
+  useEffect(() => sceneRef.current?.setBuildingTexturesEnabled(showBuildingTextures), [showBuildingTextures]);
   useEffect(() => sceneRef.current?.setVehicleModelsEnabled(showVehicleModels), [showVehicleModels]);
+  useEffect(() => sceneRef.current?.setVehicleTexturesEnabled(showVehicleTextures), [showVehicleTextures]);
   useEffect(() => sceneRef.current?.setVehicleStatusColors(showStatusColors), [showStatusColors]);
 
   const index = useMemo(() => (pkg ? new PackageIndex(pkg) : null), [pkg]);
@@ -183,6 +188,7 @@ export function NetworkViewer({
         basemap.attribution ? [basemap.attribution] : [],
         geocoderAttribution ? [geocoderAttribution] : [],
         VEHICLE_MODEL_ATTRIBUTIONS,
+        BUILDING_TEXTURE_ATTRIBUTIONS,
       ),
     );
   }, [pkg, basemap.attribution, geocoderAttribution, onAttributions]);
@@ -689,8 +695,12 @@ export function NetworkViewer({
             onShowTerrain={pkg?.terrain ? setShowTerrain : undefined}
             showSmartSignals={showSmartSignals}
             onShowSmartSignals={pkg ? setShowSmartSignals : undefined}
+            showBuildingTextures={showBuildingTextures}
+            onShowBuildingTextures={setShowBuildingTextures}
             showVehicleModels={showVehicleModels}
             onShowVehicleModels={pkg ? setShowVehicleModels : undefined}
+            showVehicleTextures={showVehicleTextures}
+            onShowVehicleTextures={pkg ? setShowVehicleTextures : undefined}
             showStatusColors={showStatusColors}
             onShowStatusColors={pkg ? setShowStatusColors : undefined}
             onShowcase={pkg ? showcase.start : undefined}

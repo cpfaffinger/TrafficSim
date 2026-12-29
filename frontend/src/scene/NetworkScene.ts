@@ -24,6 +24,7 @@ import { SignLayer } from './SignLayer';
 import { SimulationLayer } from './SimulationLayer';
 import { SmartSignalLayer } from './SmartSignalLayer';
 import { TransitLayer } from './TransitLayer';
+import { getBuildingMaterials } from './buildingMaterials';
 import { loadVehicleModels } from './vehicleModels';
 
 /** Basemap ground layers in drawing order (see loadBasemapFor). */
@@ -150,6 +151,9 @@ export class NetworkScene {
   private readonly terrain = new TerrainLayer();
   private currentPackage: NetworkPackage | null = null;
   private lodMeshes: { markings: THREE.Object3D[]; buildings: THREE.Object3D[] } = { markings: [], buildings: [] };
+  private buildingTexturesEnabled = true;
+  private plainBuildings: THREE.Object3D | null = null;
+  private texturedBuildings: THREE.Object3D | null = null;
   private lod: LodState = lodFor(0);
   private readonly lastCamera = new THREE.Matrix4();
   private readonly ground: THREE.Mesh;
@@ -435,9 +439,25 @@ export class NetworkScene {
     this.dirty = true;
   }
 
+  setVehicleTexturesEnabled(enabled: boolean): void {
+    this.simulation.vehicleTextures = enabled;
+    this.dirty = true;
+  }
+
   setVehicleStatusColors(enabled: boolean): void {
     this.simulation.statusColors = enabled;
     this.dirty = true;
+  }
+
+  setBuildingTexturesEnabled(enabled: boolean): void {
+    this.buildingTexturesEnabled = enabled;
+    this.syncBuildingTextureVisibility();
+    this.dirty = true;
+  }
+
+  private syncBuildingTextureVisibility(): void {
+    if (this.plainBuildings) this.plainBuildings.visible = !this.buildingTexturesEnabled;
+    if (this.texturedBuildings) this.texturedBuildings.visible = this.buildingTexturesEnabled;
   }
 
   /** Highlights the target (or clears the highlight). */
@@ -800,8 +820,13 @@ export class NetworkScene {
         const meshes = buildBasemapMeshes(result.polygons);
         if (terrain) {
           // Ground polygons follow the terrain at its sample spacing (#87); buildings per vertex.
-          for (const kind of ['landuse', 'park', 'water'] as const) meshes[kind] = subdivide(meshes[kind], terrain.cellSize);
-          for (const m of Object.values(meshes)) drapeOnTerrain(m, terrain);
+          for (const kind of ['landuse', 'park', 'water'] as const) {
+            meshes[kind] = subdivide(meshes[kind], terrain.cellSize);
+            drapeOnTerrain(meshes[kind], terrain);
+          }
+          drapeOnTerrain(meshes.building, terrain);
+          for (const m of meshes.buildingWalls) drapeOnTerrain(m, terrain);
+          for (const m of meshes.buildingRoofs) drapeOnTerrain(m, terrain);
         }
         // Ground layers never hide roads, vehicles or markings: drawn first (terrain, landuse, park,
         // water) without writing depth, so on slopes where they rise above a road the road stays visible.
@@ -815,7 +840,26 @@ export class NetworkScene {
         ground(COLORS.landuse, 0);
         ground(COLORS.park, 1);
         ground(COLORS.water, 2);
-        this.lodMeshes.buildings = [this.addMesh(this.basemapGroup, meshes.building, new THREE.MeshLambertMaterial({ color: COLORS.building, flatShading: true }))];
+        const buildingsRoot = new THREE.Group();
+        const plain = this.addMesh(buildingsRoot, meshes.building, new THREE.MeshLambertMaterial({ color: COLORS.building, flatShading: true }));
+        const textured = new THREE.Group();
+        const mats = getBuildingMaterials(() => {
+          this.dirty = true;
+        });
+        meshes.buildingWalls.forEach((data, i) => {
+          const mat = mats.walls[i];
+          if (mat && data.triangleCount > 0) this.addMesh(textured, data, mat);
+        });
+        meshes.buildingRoofs.forEach((data, i) => {
+          const mat = mats.roofs[i];
+          if (mat && data.triangleCount > 0) this.addMesh(textured, data, mat);
+        });
+        buildingsRoot.add(textured);
+        this.basemapGroup.add(buildingsRoot);
+        this.plainBuildings = plain;
+        this.texturedBuildings = textured;
+        this.syncBuildingTextureVisibility();
+        this.lodMeshes.buildings = [buildingsRoot];
         this.applyLod(true);
         this.dirty = true;
         this.callbacks.onBasemap?.('ready', result.attribution);

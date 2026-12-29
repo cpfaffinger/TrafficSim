@@ -36,6 +36,7 @@ export class SimulationLayer {
   private buckets: (VariantBucket | null)[] = [];
   private hasVariants = false;
   private _use3dModels = true;
+  private _vehicleTextures = true;
   private _statusColors = false;
   private signals: THREE.InstancedMesh | null = null;
   private markers: SignalMarker[] = [];
@@ -57,6 +58,7 @@ export class SimulationLayer {
   private readonly color = new THREE.Color();
   private readonly box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   private readonly material = new THREE.MeshLambertMaterial();
+  private readonly plainModelMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
 
   constructor() {
     this.fallbackVehicles = this.createInstanced(this.box, this.material, 1024);
@@ -70,7 +72,8 @@ export class SimulationLayer {
       const v = variants[i];
       if (!v) return null;
       const cap = 16;
-      const mesh = this.createInstanced(v.geometry, v.material, cap);
+      const mat = this._vehicleTextures ? v.material : this.plainModelMaterial;
+      const mesh = this.createInstanced(v.geometry, mat, cap);
       mesh.visible = this._use3dModels;
       return { geometry: v.geometry, material: v.material, mesh, capacity: cap, count: 0, instanceIds: [] };
     });
@@ -85,6 +88,19 @@ export class SimulationLayer {
   set use3dModels(enabled: boolean) {
     if (this._use3dModels === enabled) return;
     this._use3dModels = enabled;
+    if (this.last) this.updateVehicles(this.last);
+  }
+
+  get vehicleTextures(): boolean {
+    return this._vehicleTextures;
+  }
+
+  set vehicleTextures(enabled: boolean) {
+    if (this._vehicleTextures === enabled) return;
+    this._vehicleTextures = enabled;
+    for (const b of this.buckets) {
+      if (b) b.mesh.material = enabled ? b.material : this.plainModelMaterial;
+    }
     if (this.last) this.updateVehicles(this.last);
   }
 
@@ -167,10 +183,13 @@ export class SimulationLayer {
         if (bucket.count >= bucket.capacity) {
           this.growBucket(bucket, Math.max(bucket.count + 1, bucket.capacity * 2));
         }
+        const useStatus = this._statusColors || !this._vehicleTextures;
         const rgb: [number, number, number] =
           id === this.selected
-            ? SELECTED_MODEL
-            : this._statusColors
+            ? useStatus
+              ? SELECTED
+              : SELECTED_MODEL
+            : useStatus
               ? cls === 'bus'
                 ? busColor(flags)
                 : vehicleColor({ speed: snapshot[o + 4]!, flags })
@@ -316,6 +335,7 @@ export class SimulationLayer {
     this.fallbackVehicles.dispose();
     this.box.dispose();
     this.material.dispose();
+    this.plainModelMaterial.dispose();
   }
 
   private createInstanced(geometry: THREE.BufferGeometry, material: THREE.Material, capacity: number): THREE.InstancedMesh {
@@ -349,7 +369,8 @@ export class SimulationLayer {
 
   private growBucket(bucket: VariantBucket, newCapacity: number): void {
     const prev = bucket.mesh;
-    const next = this.createInstanced(bucket.geometry, bucket.material, newCapacity);
+    const mat = this._vehicleTextures ? bucket.material : this.plainModelMaterial;
+    const next = this.createInstanced(bucket.geometry, mat, newCapacity);
     for (let i = 0; i < bucket.count; i++) {
       prev.getMatrixAt(i, this.matrix);
       next.setMatrixAt(i, this.matrix);

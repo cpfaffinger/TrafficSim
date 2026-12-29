@@ -5,6 +5,9 @@ import type { MeshData } from '../network/meshData';
 export function toBufferGeometry(data: MeshData): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+  if (data.uvs.length === data.vertexCount * 2 && data.uvs.length > 0) {
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.uvs, 2));
+  }
   const index = data.vertexCount > 65_535 ? new Uint32Array(data.indices) : new Uint16Array(data.indices);
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeVertexNormals();
@@ -38,7 +41,9 @@ export function disposeGroup(group: THREE.Object3D): void {
       if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Line) {
         o.geometry.dispose();
         const materials = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of materials) m.dispose();
+        for (const m of materials) {
+          if (!m.userData?.shared) m.dispose();
+        }
       }
     });
   }

@@ -9,9 +9,15 @@ export interface ViewToolbarProps {
   /** Smart City signal sensors & switch countdown overlay toggle. */
   showSmartSignals?: boolean;
   onShowSmartSignals?: (v: boolean) => void;
+  /** Toggle CC0 facade & roof textures on extruded buildings. */
+  showBuildingTextures?: boolean;
+  onShowBuildingTextures?: (v: boolean) => void;
   /** Toggle realistic CC0 3D vehicle models vs simple boxes. */
   showVehicleModels?: boolean;
   onShowVehicleModels?: (v: boolean) => void;
+  /** Toggle CC0 paint/detail textures on 3D vehicles vs untextured shapes. */
+  showVehicleTextures?: boolean;
+  onShowVehicleTextures?: (v: boolean) => void;
   /** Tint vehicles by live speed/braking status instead of authentic paint. */
   showStatusColors?: boolean;
   onShowStatusColors?: (v: boolean) => void;
@@ -55,9 +61,25 @@ export function ViewToolbar(p: ViewToolbarProps) {
             <input type="checkbox" checked={p.showSmartSignals ?? true} onChange={(e) => p.onShowSmartSignals?.(e.target.checked)} /> Smart sensors
           </label>
         )}
+        {p.onShowBuildingTextures && (
+          <label>
+            <input type="checkbox" checked={p.showBuildingTextures ?? true} onChange={(e) => p.onShowBuildingTextures?.(e.target.checked)} /> Building textures
+          </label>
+        )}
         {p.onShowVehicleModels && (
           <label>
             <input type="checkbox" checked={p.showVehicleModels ?? true} onChange={(e) => p.onShowVehicleModels?.(e.target.checked)} /> 3D vehicles
+          </label>
+        )}
+        {p.onShowVehicleTextures && (
+          <label>
+            <input
+              type="checkbox"
+              checked={p.showVehicleTextures ?? true}
+              disabled={p.showVehicleModels === false}
+              onChange={(e) => p.onShowVehicleTextures?.(e.target.checked)}
+            />{' '}
+            Vehicle textures
           </label>
         )}
         {p.onShowStatusColors && (

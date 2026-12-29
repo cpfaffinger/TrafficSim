@@ -49,6 +49,7 @@ export class PickRegistry {
  */
 export class MeshData {
   readonly positions: number[] = [];
+  readonly uvs: number[] = [];
   readonly indices: number[] = [];
   readonly owners: number[] = [];
   private owner = -1;
@@ -71,6 +72,14 @@ export class MeshData {
   vertex(p: Vec3): number {
     const [x, y, z] = toScene(p);
     this.positions.push(x, y, z);
+    return this.vertexCount - 1;
+  }
+
+  /** Adds a vertex given in package ENU together with its texture coordinates `(u, v)`. */
+  vertexUv(p: Vec3, u: number, v: number): number {
+    const [x, y, z] = toScene(p);
+    this.positions.push(x, y, z);
+    this.uvs.push(u, v);
     return this.vertexCount - 1;
   }
 

@@ -87,6 +87,27 @@ describe('offsetPolyline', () => {
   it('keeps elevation', () => {
     expect(offsetPolyline([[0, 0, 6], [10, 0, 6]], 1)[0]![2]).toBe(6);
   });
+
+  it('unfolds tiny interior backwards kinks without exploding mitre spikes (Matzleinsdorfer Platz l196)', () => {
+    // Exact geometry from Wien Demo l196:0 with a 2.4 cm backwards kink between vertices 2 and 3.
+    const kinked: Polyline = [
+      [907.447, -575.437, 21.261],
+      [906.057, -573.038, 21.012],
+      [903.576, -571.854, 20.678],
+      [903.599, -571.861, 20.677],
+      [902.201, -566.079, 20.379],
+      [902.031, -565.771, 20.353],
+    ];
+    for (const half of [-1.75, 1.75]) {
+      const edge = offsetPolyline(kinked, half);
+      expect(edge).toHaveLength(kinked.length);
+      // Every segment advances monotonically north-west (dy > 0) with no 7 m sideways spike.
+      for (let i = 1; i < edge.length; i++) {
+        expect(edge[i]![1] - edge[i - 1]![1]).toBeGreaterThan(0);
+        expect(Math.hypot(edge[i]![0] - edge[i - 1]![0], edge[i]![1] - edge[i - 1]![1])).toBeLessThan(8);
+      }
+    }
+  });
 });
 
 describe('stationAt and slicePolyline', () => {

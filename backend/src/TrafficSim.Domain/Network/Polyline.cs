@@ -109,11 +109,16 @@ public static class Polyline
             result.Add(points[i] + (miter * (offset * scale)));
         }
 
-        // Collapse interior offset folds where closely spaced curve vertices cross over on the inside of
-        // a bend, producing a tiny -180° reversed micro-segment.
+        return CollapseFolds(points, result);
+    }
+
+    private static IReadOnlyList<Vec3> CollapseFolds(IReadOnlyList<Vec3> source, List<Vec3> result)
+    {
+        // Collapse interior offset/taper folds where closely spaced curve vertices cross over on the
+        // inside of a bend, producing a tiny -180° reversed micro-segment.
         for (var i = 1; i < result.Count - 1; i++)
         {
-            var orig = points[i] - points[i - 1];
+            var orig = source[i] - source[i - 1];
             var off = result[i] - result[i - 1];
             if ((orig.X * off.X) + (orig.Y * off.Y) < -1e-6)
             {
@@ -227,7 +232,7 @@ public static class Polyline
             result.Add(dense[i].P + (normal * shift));
         }
 
-        return result;
+        return CollapseFolds(dense.Select(d => d.P).ToList(), result);
     }
 
     /// <summary>Cubic Bézier between two lane ends, sampled into <paramref name="segments"/> pieces.</summary>

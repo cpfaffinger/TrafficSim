@@ -74,6 +74,33 @@ public class PolylineTests
     }
 
     [Fact]
+    public void ShiftEnds_collapses_interior_folds_on_tightly_sampled_bends()
+    {
+        // Matzleinsdorfer Platz l196 pattern: closely spaced vertices on a bend inside the taper
+        // would reverse a micro-segment when shifted sideways without fold collapse.
+        Vec3[] path =
+        [
+            new(904.60, -579.80),
+            new(902.50, -574.10),
+            new(901.95, -571.20),
+            new(901.90, -570.95),
+            new(899.20, -565.30),
+            new(895.80, -557.60),
+        ];
+
+        var shifted = Polyline.ShiftEnds(path, start: 2.8, end: 0.0, taper: 20.0);
+
+        Assert.True(shifted.Count >= 2);
+        for (var i = 1; i < shifted.Count - 1; i++)
+        {
+            var prev = (shifted[i] - shifted[i - 1]).PlanarNormalized();
+            var next = (shifted[i + 1] - shifted[i]).PlanarNormalized();
+            var dot = (prev.X * next.X) + (prev.Y * next.Y);
+            Assert.True(dot > 0.2, $"Unexpected fold reversal at vertex {i}: dot={dot:F3}");
+        }
+    }
+
+    [Fact]
     public void Balanced_turn_tracks_a_quarter_circle()
     {
         var curve = Polyline.Bezier(new Vec3(0, 0), new Vec3(1, 0), new Vec3(10, 10), new Vec3(0, 1));

@@ -1237,4 +1237,38 @@ public class NetworkCompilerTests
             }
         }
     }
+
+    [Fact]
+    public void Multi_lane_right_turn_ramp_feeds_all_outgoing_lanes_from_single_right_turn_approach_lane()
+    {
+        // Wien Demo Matzleinsdorfer Platz pattern (l848 -> l196 + l693):
+        // A 3-lane approach (through|through|right) splits into a 2-lane through carriageway and a
+        // 2-lane right-turn ramp. Both lanes of the 2-lane ramp must receive incoming connectors
+        // instead of leaving the inner ramp lane orphaned.
+        var b = new OsmBuilder()
+            .Node(1, 0, -120).Node(2, 0, 0).Node(3, 0, 120).Node(4, 90, 45)
+            .Way(10, [1, 2], ("highway", "primary"), ("oneway", "yes"), ("lanes", "3"), ("turn:lanes", "through|through|right"))
+            .Way(11, [2, 3], ("highway", "primary"), ("oneway", "yes"), ("lanes", "2"))
+            .Way(12, [2, 4], ("highway", "primary_link"), ("oneway", "yes"), ("lanes", "2"));
+
+        var net = NetworkCompiler.Compile(b.Build(), b.Area());
+
+        var approach = net.Links.Single(l => l.OsmWayId == 10);
+        var through = net.Links.Single(l => l.OsmWayId == 11);
+        var ramp = net.Links.Single(l => l.OsmWayId == 12);
+
+        var rampConns = net.Connectors
+            .Where(c => c.FromLink == approach.Id && c.ToLink == ramp.Id)
+            .Select(c => (c.FromLane, c.ToLane))
+            .Order()
+            .ToArray();
+        Assert.Equal([(0, 0), (0, 1)], rampConns);
+
+        var throughConns = net.Connectors
+            .Where(c => c.FromLink == approach.Id && c.ToLink == through.Id)
+            .Select(c => (c.FromLane, c.ToLane))
+            .Order()
+            .ToArray();
+        Assert.Equal([(1, 0), (2, 1)], throughConns);
+    }
 }

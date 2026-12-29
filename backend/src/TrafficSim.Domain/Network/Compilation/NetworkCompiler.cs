@@ -1431,6 +1431,7 @@ public static class NetworkCompiler
 
                 var majorPieces = node.Control == NodeControl.Priority ? MajorPieces(g) : [];
                 var merge = MergeLanes(g);
+                var customOutgoing = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var incoming in g.Incoming)
                 {
                     var candidates = g.Outgoing.Where(o => o.Id != incoming.OppositeLinkId).ToList();
@@ -1467,6 +1468,7 @@ public static class NetworkCompiler
                         if (key is { } banned && overrides.BannedMovements.Contains(banned))
                         {
                             custom = true;
+                            customOutgoing.Add(outgoing.Id);
                             continue;
                         }
 
@@ -1474,6 +1476,7 @@ public static class NetworkCompiler
                         if (key is { } k && overrides.LaneConnections.TryGetValue(k, out var map))
                         {
                             custom = true;
+                            customOutgoing.Add(outgoing.Id);
                             pairs = map.Where(kv => kv.Key < incoming.Lanes.Count)
                                 .SelectMany(kv => kv.Value.Where(t => t < outgoing.Lanes.Count).Select(t => (kv.Key, t)));
                         }
@@ -1498,6 +1501,57 @@ public static class NetworkCompiler
                             AddConnector(g, incoming, fromLane, outgoing, toLane, turn, majorPieces);
                         }
                     }
+                }
+
+                ConnectOrphanOutgoingLanes(g, customOutgoing, majorPieces);
+            }
+        }
+
+        /// <summary>
+        /// Ensures every lane of an outgoing link that receives traffic at <paramref name="g"/> has at least
+        /// one incoming connector: when a single turning or forking lane feeds a multi-lane ramp or road
+        /// (e.g. 1 right-turn lane entering a 2-lane right-turn ramp), the nearest compatible incoming
+        /// connector fans out to feed the remaining outgoing lane(s) so no lane starts orphaned.
+        /// </summary>
+        private void ConnectOrphanOutgoingLanes(GraphNode g, HashSet<string> customOutgoing, HashSet<Piece> majorPieces)
+        {
+            var nodeId = g.Node!.Id;
+            foreach (var outgoing in g.Outgoing)
+            {
+                if (outgoing.Lanes.Count <= 1 || customOutgoing.Contains(outgoing.Id))
+                {
+                    continue;
+                }
+
+                var existing = _connectors.Where(c => c.NodeId == nodeId && c.ToLink == outgoing.Id).ToList();
+                if (existing.Count == 0)
+                {
+                    continue;
+                }
+
+                var fed = existing.Select(c => c.ToLane).ToHashSet();
+                for (var toLane = 0; toLane < outgoing.Lanes.Count; toLane++)
+                {
+                    if (fed.Contains(toLane))
+                    {
+                        continue;
+                    }
+
+                    var targetAllowed = outgoing.Lanes[toLane].Allowed;
+                    var lane = toLane;
+                    var donor = existing
+                        .Where(c => (_linkById[c.FromLink].Lanes[c.FromLane].Allowed & targetAllowed) != VehicleClasses.None)
+                        .OrderBy(c => Math.Abs(c.ToLane - lane))
+                        .ThenBy(c => c.Turn == Turn.Through ? 0 : 1)
+                        .ThenBy(c => c.FromLane)
+                        .FirstOrDefault();
+                    if (donor is null)
+                    {
+                        continue;
+                    }
+
+                    AddConnector(g, _linkById[donor.FromLink], donor.FromLane, outgoing, toLane, donor.Turn, majorPieces);
+                    fed.Add(toLane);
                 }
             }
         }

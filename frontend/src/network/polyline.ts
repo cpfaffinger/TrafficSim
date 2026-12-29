@@ -41,11 +41,47 @@ export function lift(line: readonly Vec3[], dz: number): Vec3[] {
 }
 
 /**
+ * Smooths tiny interior backwards zig-zag folds (e.g. a 2 cm reversed kink left by an earlier offset
+ * or taper) onto the chord between their clean neighbours while leaving exact duplicate samples and
+ * genuine bends untouched. Preserves vertex count and elevation so per-vertex widths stay aligned.
+ */
+function unfoldBackwardsKinks(line: Polyline): Polyline {
+  const n = line.length;
+  if (n < 4) return line;
+  let pts: Vec3[] | null = null;
+  for (let i = 1; i <= n - 3; i++) {
+    const src = pts ?? line;
+    const prev = src[i - 1]!;
+    const a = src[i]!;
+    const b = src[i + 1]!;
+    const next = src[i + 2]!;
+    const ldx = b[0] - a[0];
+    const ldy = b[1] - a[1];
+    const legLen = Math.hypot(ldx, ldy);
+    if (legLen <= 1e-4 || legLen >= 0.6) continue;
+    const pdx = a[0] - prev[0];
+    const pdy = a[1] - prev[1];
+    const prevLen = Math.hypot(pdx, pdy);
+    const ndx = next[0] - b[0];
+    const ndy = next[1] - b[1];
+    const nextLen = Math.hypot(ndx, ndy);
+    const revPrev = prevLen > 1e-4 && (pdx * ldx + pdy * ldy) / (prevLen * legLen) < -0.25;
+    const revNext = nextLen > 1e-4 && (ldx * ndx + ldy * ndy) / (legLen * nextLen) < -0.25;
+    if (!revPrev && !revNext) continue;
+    if (!pts) pts = line.map((p) => [p[0], p[1], p[2]]);
+    pts[i] = [prev[0] + (next[0] - prev[0]) * 0.45, prev[1] + (next[1] - prev[1]) * 0.45, a[2]];
+    pts[i + 1] = [prev[0] + (next[0] - prev[0]) * 0.55, prev[1] + (next[1] - prev[1]) * 0.55, b[2]];
+  }
+  return pts ?? line;
+}
+
+/**
  * Offsets a polyline horizontally by `distance` (positive = right), either one distance for all
  * vertices or one per vertex (tapering ribbons). Interior vertices use mitred normals (bisector scaled
  * by 1/cos, clamped) so parallel offsets stay parallel through bends.
  */
-export function offsetPolyline(line: Polyline, distance: number | readonly number[]): Vec3[] {
+export function offsetPolyline(rawLine: Polyline, distance: number | readonly number[]): Vec3[] {
+  const line = unfoldBackwardsKinks(rawLine);
   const n = line.length;
   const at = (i: number) => (typeof distance === 'number' ? distance : (distance[i] ?? 0));
   if (n < 2) return line.map((p) => [p[0], p[1], p[2]]);
@@ -67,7 +103,7 @@ export function offsetPolyline(line: Polyline, distance: number | readonly numbe
       if (ml < EPS) [nx, ny] = [ax, ay];
       else {
         const cos = (mx / ml) * ax + (my / ml) * ay;
-        const scale = Math.min(MAX_MITER, 1 / Math.max(cos, EPS));
+        const scale = cos < 0.25 ? 1 : Math.min(MAX_MITER, 1 / Math.max(cos, EPS));
         nx = (mx / ml) * scale;
         ny = (my / ml) * scale;
       }

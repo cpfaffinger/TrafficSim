@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BUILDING_FACADE_STYLES, BUILDING_ROOF_STYLES } from '../basemap/basemapMeshes';
+import { applyBuildingOccluder } from './buildingOccluder';
 
 export interface BuildingMaterialSet {
   readonly walls: readonly THREE.MeshLambertMaterial[];
@@ -23,7 +24,7 @@ export function getBuildingMaterials(onTextureLoad?: () => void): BuildingMateri
   const loader = canLoad ? new THREE.TextureLoader() : null;
 
   const makeMat = (file: string, fallbackColor: number): THREE.MeshLambertMaterial => {
-    const mat = new THREE.MeshLambertMaterial({ color: canLoad ? 0xffffff : fallbackColor, flatShading: false });
+    const mat = applyBuildingOccluder(new THREE.MeshLambertMaterial({ color: canLoad ? 0xffffff : fallbackColor, flatShading: false }));
     mat.userData.shared = true;
     if (loader) {
       const tex = loader.load(`${base}textures/buildings/${file}`, () => onTextureLoad?.());

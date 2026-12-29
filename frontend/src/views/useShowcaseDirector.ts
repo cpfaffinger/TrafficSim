@@ -9,6 +9,7 @@ import {
   type ShowcaseShotKind,
 } from '../lib/showcaseDirector';
 import type { NetworkPackage } from '../network/types';
+import { occluderRadiusForShot } from '../scene/buildingOccluder';
 import type { NetworkScene } from '../scene/NetworkScene';
 
 /** Default real-time duration (seconds) before the director starts a fresh simulation cycle. */
@@ -137,6 +138,7 @@ export function useShowcaseDirector(args: UseShowcaseDirectorArgs) {
       a.onSetSpeed(next.recommendedSpeed);
 
       if (next.kind === 'driver' && next.vehicleId !== undefined) {
+        scene?.setShowcaseOccluder(null);
         a.onEnterDriverView(next.vehicleId);
       } else if (scene) {
         scene.setCameraControlsEnabled(pausedRef.current);
@@ -146,6 +148,12 @@ export function useShowcaseDirector(args: UseShowcaseDirectorArgs) {
             : evaluateShotCamera(next, 0);
         if (initialPose && !fromCamera) {
           scene.setCameraState(initialPose);
+        }
+        const radius = occluderRadiusForShot(next.kind);
+        if (radius !== null && initialPose) {
+          scene.setShowcaseOccluder({ target: [initialPose.target[0], 2, initialPose.target[1]], radius, snapToTerrain: true });
+        } else {
+          scene.setShowcaseOccluder(null);
         }
       }
 
@@ -245,6 +253,7 @@ export function useShowcaseDirector(args: UseShowcaseDirectorArgs) {
 
     const saved = savedRef.current;
     savedRef.current = null;
+    scene?.setShowcaseOccluder(null);
     if (saved) {
       a.onSetSpeed(saved.speed);
       a.onSetHeatmap(saved.heatmap);
@@ -406,6 +415,20 @@ export function useShowcaseDirector(args: UseShowcaseDirectorArgs) {
                 ? blendCameraState(rt.transitionFrom, desired, rt.shotElapsed / TRANSITION_SEC)
                 : desired;
             scene.setCameraState(nextCam);
+
+            // Fade foreground buildings blocking the sightline to the focus target on low/mid shots.
+            const occRadius = occluderRadiusForShot(cur.kind);
+            if (occRadius !== null) {
+              const hasExactZ = cur.kind === 'chase' && vehiclePose !== null;
+              const targetY = hasExactZ ? vehiclePose.z + 1.2 : 2.5;
+              scene.setShowcaseOccluder({
+                target: [nextCam.target[0], targetY, nextCam.target[1]],
+                radius: occRadius,
+                snapToTerrain: !hasExactZ,
+              });
+            } else {
+              scene.setShowcaseOccluder(null);
+            }
           }
         }
       }

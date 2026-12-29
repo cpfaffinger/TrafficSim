@@ -14,7 +14,7 @@ import { MeshData, type PickTarget } from '../network/meshData';
 import { offsetPolyline } from '../network/polyline';
 import { buildNetworkMeshes, type NetworkMeshes } from '../network/networkMeshes';
 import type { BBox, GeoOrigin, NetworkPackage, TerrainGrid } from '../network/types';
-import { drapeOnTerrain, subdivide } from '../network/terrain';
+import { drapeOnTerrain, subdivide, terrainHeightAt } from '../network/terrain';
 import { TerrainLayer } from './TerrainLayer';
 import { disposeGroup, subsetGeometry, toBufferGeometry } from './geometry';
 import { RtsCameraController } from './RtsCameraController';
@@ -25,6 +25,7 @@ import { SimulationLayer } from './SimulationLayer';
 import { SmartSignalLayer } from './SmartSignalLayer';
 import { TransitLayer } from './TransitLayer';
 import { getBuildingMaterials } from './buildingMaterials';
+import { applyBuildingOccluder, BUILDING_OCCLUDER_UNIFORMS } from './buildingOccluder';
 import { loadPedestrianModels } from './pedestrianModels';
 import { loadVehicleModels } from './vehicleModels';
 
@@ -155,6 +156,7 @@ export class NetworkScene {
   private buildingTexturesEnabled = true;
   private plainBuildings: THREE.Object3D | null = null;
   private texturedBuildings: THREE.Object3D | null = null;
+  private occluderFocus: { target: [number, number, number]; radius: number } | null = null;
   private lod: LodState = lodFor(0);
   private readonly lastCamera = new THREE.Matrix4();
   private readonly ground: THREE.Mesh;
@@ -731,6 +733,20 @@ export class NetworkScene {
     if (this.driverId === null) this.controls.enabled = enabled;
   }
 
+  /**
+   * Configures camera-to-target building X-ray translucency during low-altitude Showcase Director
+   * shots (`target` in Three.js scene coords `[x = east, y = up, z = -north]`, or `null` to disable).
+   */
+  setShowcaseOccluder(focus: { target: [number, number, number]; radius: number; snapToTerrain?: boolean } | null): void {
+    if (focus && focus.snapToTerrain && this.currentPackage?.terrain) {
+      const ground = terrainHeightAt(this.currentPackage.terrain, focus.target[0], -focus.target[2]);
+      this.occluderFocus = { target: [focus.target[0], ground + focus.target[1], focus.target[2]], radius: focus.radius };
+    } else {
+      this.occluderFocus = focus ? { target: focus.target, radius: focus.radius } : null;
+    }
+    this.dirty = true;
+  }
+
   resetView(): void {
     if (!this.meshes) return;
     const [minE, minN, maxE, maxN] = this.meshes.extent;
@@ -857,7 +873,11 @@ export class NetworkScene {
         ground(COLORS.park, 1);
         ground(COLORS.water, 2);
         const buildingsRoot = new THREE.Group();
-        const plain = this.addMesh(buildingsRoot, meshes.building, new THREE.MeshLambertMaterial({ color: COLORS.building, flatShading: true }));
+        const plain = this.addMesh(
+          buildingsRoot,
+          meshes.building,
+          applyBuildingOccluder(new THREE.MeshLambertMaterial({ color: COLORS.building, flatShading: true })),
+        );
         const textured = new THREE.Group();
         const mats = getBuildingMaterials(() => {
           this.dirty = true;
@@ -968,11 +988,30 @@ export class NetworkScene {
         this.dirty = true;
       }
     }
+    this.stepBuildingOccluder(dt);
     if (this.dirty || this.cameraMoved()) {
       this.dirty = false;
       this.renderer.render(this.scene, this.camera);
     }
   };
+
+  private stepBuildingOccluder(dt: number): void {
+    const focus = this.driverId === null ? this.occluderFocus : null;
+    const goal = focus ? 1 : 0;
+    const cur = BUILDING_OCCLUDER_UNIFORMS.uOccActive.value;
+    const next = Math.abs(goal - cur) < 0.005 ? goal : cur + (goal - cur) * (1 - Math.exp(-dt * 8));
+    if (next !== cur) {
+      BUILDING_OCCLUDER_UNIFORMS.uOccActive.value = next;
+      this.dirty = true;
+    }
+    if (focus) {
+      BUILDING_OCCLUDER_UNIFORMS.uOccCam.value.copy(this.camera.position);
+      BUILDING_OCCLUDER_UNIFORMS.uOccTarget.value.set(focus.target[0], focus.target[1], focus.target[2]);
+      BUILDING_OCCLUDER_UNIFORMS.uOccRadius.value = focus.radius;
+    } else if (next > 0.001) {
+      BUILDING_OCCLUDER_UNIFORMS.uOccCam.value.copy(this.camera.position);
+    }
+  }
 
   private applyDriverCamera(pose: VehiclePose, dt: number, forceReport: boolean): void {
     const { smoother, camera, telemetry } = stepDriverView(pose, this.driverSmoother, dt, this.driverLook.yaw, this.driverLook.pitch);

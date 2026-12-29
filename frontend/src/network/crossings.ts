@@ -129,6 +129,10 @@ export interface PedestrianView {
   /** Walking direction (rad, counter-clockwise from east). */
   heading: number;
   state: number;
+  /** Queue/spread slot index along the crossing (for stable per-person appearance). */
+  slot: number;
+  /** Direction across the crossing (`1` or `-1`). */
+  dir: number;
 }
 
 /** Positions of the pedestrians of a snapshot; entries with an unknown crossing index are skipped. */
@@ -153,6 +157,8 @@ export function pedestrianViews(crossings: readonly Crossing[], snapshot: Float3
       position: [origin[0] + across[0] * t + along[0] * s, origin[1] + across[1] * t + along[1] * s, z],
       heading: Math.atan2(across[1] * dir, across[0] * dir),
       state,
+      slot,
+      dir,
     });
   }
   return out;

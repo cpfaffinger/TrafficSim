@@ -1,0 +1,9 @@
+3D Pedestrian Character Models — CC0 1.0 Universal (Public Domain)
+==================================================================
+
+All 3D character models in this directory are distributed under the Creative
+Commons Zero (CC0 1.0 Universal) Public Domain Dedication:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source: Kenney Mini Characters 1 — by Kenney (https://kenney.nl/assets/mini-characters-1)
+Files: female-a.glb .. female-f.glb, male-a.glb .. male-g.glb, worker.glb

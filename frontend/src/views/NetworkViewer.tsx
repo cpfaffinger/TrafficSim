@@ -30,6 +30,7 @@ import type { PickTarget } from '../network/meshData';
 import type { BBox, NetworkPackage } from '../network/types';
 import { BUILDING_TEXTURE_ATTRIBUTIONS } from '../basemap/basemapMeshes';
 import { NetworkScene, type BasemapStatus } from '../scene/NetworkScene';
+import { PEDESTRIAN_MODEL_ATTRIBUTIONS } from '../scene/pedestrianCatalogue';
 import { VEHICLE_MODEL_ATTRIBUTIONS } from '../scene/vehicleCatalogue';
 import { useNetworkSimulation } from './useNetworkSimulation';
 import { useShowcaseDirector } from './useShowcaseDirector';
@@ -117,6 +118,8 @@ export function NetworkViewer({
   const [showVehicleModels, setShowVehicleModels] = useState(true);
   const [showVehicleTextures, setShowVehicleTextures] = useState(true);
   const [showStatusColors, setShowStatusColors] = useState(false);
+  const [showPedestrianModels, setShowPedestrianModels] = useState(true);
+  const [showPedestrianTextures, setShowPedestrianTextures] = useState(true);
   const [simSettings, setSimSettings] = useState<SimulationSettings>({
     demandScale: 100,
     demandCycle: defaultDemandCycle(),
@@ -177,6 +180,8 @@ export function NetworkViewer({
   useEffect(() => sceneRef.current?.setVehicleModelsEnabled(showVehicleModels), [showVehicleModels]);
   useEffect(() => sceneRef.current?.setVehicleTexturesEnabled(showVehicleTextures), [showVehicleTextures]);
   useEffect(() => sceneRef.current?.setVehicleStatusColors(showStatusColors), [showStatusColors]);
+  useEffect(() => sceneRef.current?.setPedestrianModelsEnabled(showPedestrianModels), [showPedestrianModels]);
+  useEffect(() => sceneRef.current?.setPedestrianTexturesEnabled(showPedestrianTextures), [showPedestrianTextures]);
 
   const index = useMemo(() => (pkg ? new PackageIndex(pkg) : null), [pkg]);
   const model = useMemo(() => (index && target ? inspect(index, target) : null), [index, target]);
@@ -189,6 +194,7 @@ export function NetworkViewer({
         geocoderAttribution ? [geocoderAttribution] : [],
         VEHICLE_MODEL_ATTRIBUTIONS,
         BUILDING_TEXTURE_ATTRIBUTIONS,
+        PEDESTRIAN_MODEL_ATTRIBUTIONS,
       ),
     );
   }, [pkg, basemap.attribution, geocoderAttribution, onAttributions]);
@@ -703,6 +709,10 @@ export function NetworkViewer({
             onShowVehicleTextures={pkg ? setShowVehicleTextures : undefined}
             showStatusColors={showStatusColors}
             onShowStatusColors={pkg ? setShowStatusColors : undefined}
+            showPedestrianModels={showPedestrianModels}
+            onShowPedestrianModels={pkg ? setShowPedestrianModels : undefined}
+            showPedestrianTextures={showPedestrianTextures}
+            onShowPedestrianTextures={pkg ? setShowPedestrianTextures : undefined}
             onShowcase={pkg ? showcase.start : undefined}
             onReset={() => sceneRef.current?.resetView()}
           />

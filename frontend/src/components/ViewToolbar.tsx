@@ -21,6 +21,12 @@ export interface ViewToolbarProps {
   /** Tint vehicles by live speed/braking status instead of authentic paint. */
   showStatusColors?: boolean;
   onShowStatusColors?: (v: boolean) => void;
+  /** Toggle CC0 3D pedestrian character models vs simple cylinders. */
+  showPedestrianModels?: boolean;
+  onShowPedestrianModels?: (v: boolean) => void;
+  /** Toggle CC0 character textures on 3D pedestrians vs state-colored figures. */
+  showPedestrianTextures?: boolean;
+  onShowPedestrianTextures?: (v: boolean) => void;
   /** Launches autonomous Kiosk Showcase mode. */
   onShowcase?: () => void;
   basemapStatus: BasemapStatus;
@@ -85,6 +91,22 @@ export function ViewToolbar(p: ViewToolbarProps) {
         {p.onShowStatusColors && (
           <label>
             <input type="checkbox" checked={p.showStatusColors ?? false} onChange={(e) => p.onShowStatusColors?.(e.target.checked)} /> Speed colors
+          </label>
+        )}
+        {p.onShowPedestrianModels && (
+          <label>
+            <input type="checkbox" checked={p.showPedestrianModels ?? true} onChange={(e) => p.onShowPedestrianModels?.(e.target.checked)} /> 3D pedestrians
+          </label>
+        )}
+        {p.onShowPedestrianTextures && (
+          <label>
+            <input
+              type="checkbox"
+              checked={p.showPedestrianTextures ?? true}
+              disabled={p.showPedestrianModels === false}
+              onChange={(e) => p.onShowPedestrianTextures?.(e.target.checked)}
+            />{' '}
+            Pedestrian textures
           </label>
         )}
         <button type="button" onClick={p.onReset} disabled={!p.canReset}>

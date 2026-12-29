@@ -25,6 +25,7 @@ import { SimulationLayer } from './SimulationLayer';
 import { SmartSignalLayer } from './SmartSignalLayer';
 import { TransitLayer } from './TransitLayer';
 import { getBuildingMaterials } from './buildingMaterials';
+import { loadPedestrianModels } from './pedestrianModels';
 import { loadVehicleModels } from './vehicleModels';
 
 /** Basemap ground layers in drawing order (see loadBasemapFor). */
@@ -234,6 +235,11 @@ export class NetworkScene {
     void loadVehicleModels().then((variants) => {
       if (this.disposed || !variants.some((v) => v !== null)) return;
       this.simulation.setVehicleVariants(variants);
+      this.dirty = true;
+    });
+    void loadPedestrianModels().then((variants) => {
+      if (this.disposed || !variants.some((v) => v !== null)) return;
+      this.crossings.setPedestrianVariants(variants);
       this.dirty = true;
     });
   }
@@ -452,6 +458,16 @@ export class NetworkScene {
   setBuildingTexturesEnabled(enabled: boolean): void {
     this.buildingTexturesEnabled = enabled;
     this.syncBuildingTextureVisibility();
+    this.dirty = true;
+  }
+
+  setPedestrianModelsEnabled(enabled: boolean): void {
+    this.crossings.use3dModels = enabled;
+    this.dirty = true;
+  }
+
+  setPedestrianTexturesEnabled(enabled: boolean): void {
+    this.crossings.pedestrianTextures = enabled;
     this.dirty = true;
   }
 

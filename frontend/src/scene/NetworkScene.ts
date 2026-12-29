@@ -876,7 +876,7 @@ export class NetworkScene {
         const plain = this.addMesh(
           buildingsRoot,
           meshes.building,
-          applyBuildingOccluder(new THREE.MeshLambertMaterial({ color: COLORS.building, flatShading: true })),
+          applyBuildingOccluder(new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true })),
         );
         const textured = new THREE.Group();
         const mats = getBuildingMaterials(() => {

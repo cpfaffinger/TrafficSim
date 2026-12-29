@@ -42,6 +42,12 @@ export class PickRegistry {
   }
 }
 
+/** Converts an sRGB 24-bit hex colour (`0xrrggbb`) to linear RGB `[r, g, b]` in `[0, 1]` for Three.js vertex colours. */
+export function hexToLinearRgb(hex: number): readonly [number, number, number] {
+  const srgb = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  return [srgb(((hex >> 16) & 0xff) / 255), srgb(((hex >> 8) & 0xff) / 255), srgb((hex & 0xff) / 255)];
+}
+
 /**
  * Renderer-agnostic indexed triangle mesh in **scene** coordinates (x east, y up, z −north). Vertices
  * are added in package ENU and converted on the way in. Each triangle records its pick owner so a
@@ -50,9 +56,11 @@ export class PickRegistry {
 export class MeshData {
   readonly positions: number[] = [];
   readonly uvs: number[] = [];
+  readonly colors: number[] = [];
   readonly indices: number[] = [];
   readonly owners: number[] = [];
   private owner = -1;
+  private color: readonly [number, number, number] | null = null;
 
   get vertexCount(): number {
     return this.positions.length / 3;
@@ -68,10 +76,17 @@ export class MeshData {
     return this;
   }
 
+  /** Linear RGB vertex colour stamped onto subsequently added vertices (`null` disables vertex colours). */
+  setColor(rgb: readonly [number, number, number] | null): this {
+    this.color = rgb;
+    return this;
+  }
+
   /** Adds a vertex given in package ENU and returns its index. */
   vertex(p: Vec3): number {
     const [x, y, z] = toScene(p);
     this.positions.push(x, y, z);
+    if (this.color) this.colors.push(this.color[0], this.color[1], this.color[2]);
     return this.vertexCount - 1;
   }
 
@@ -80,6 +95,7 @@ export class MeshData {
     const [x, y, z] = toScene(p);
     this.positions.push(x, y, z);
     this.uvs.push(u, v);
+    if (this.color) this.colors.push(this.color[0], this.color[1], this.color[2]);
     return this.vertexCount - 1;
   }
 

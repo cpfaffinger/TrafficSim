@@ -24,7 +24,9 @@ export function getBuildingMaterials(onTextureLoad?: () => void): BuildingMateri
   const loader = canLoad ? new THREE.TextureLoader() : null;
 
   const makeMat = (file: string, fallbackColor: number): THREE.MeshLambertMaterial => {
-    const mat = applyBuildingOccluder(new THREE.MeshLambertMaterial({ color: canLoad ? 0xffffff : fallbackColor, flatShading: false }));
+    const mat = applyBuildingOccluder(
+      new THREE.MeshLambertMaterial({ color: canLoad ? 0xffffff : fallbackColor, vertexColors: true, flatShading: false }),
+    );
     mat.userData.shared = true;
     if (loader) {
       const tex = loader.load(`${base}textures/buildings/${file}`, () => onTextureLoad?.());
@@ -39,7 +41,7 @@ export function getBuildingMaterials(onTextureLoad?: () => void): BuildingMateri
 
   cached = {
     walls: BUILDING_FACADE_STYLES.map((s) => makeMat(s.file, 0xe8e2d8)),
-    roofs: BUILDING_ROOF_STYLES.map((s) => makeMat(s.file, 0xc47b60)),
+    roofs: BUILDING_ROOF_STYLES.map((s) => makeMat(s.file, 0xb8b5ae)),
   };
   return cached;
 }

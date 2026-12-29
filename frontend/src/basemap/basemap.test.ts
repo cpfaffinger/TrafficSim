@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalTangentPlane } from '../network/geo';
 import { encodeTile } from '../test/mvtEncoder';
-import { buildBasemapMeshes, GROUND_LEVEL, triangulate } from './basemapMeshes';
+import { buildBasemapMeshes, BUILDING_FACADE_STYLES, BUILDING_ROOF_STYLES, GROUND_LEVEL, pickBuildingStyle, triangulate } from './basemapMeshes';
 import { classify, decodeTile, DEFAULT_BUILDING_HEIGHT } from './decode';
 import { clearTileCache, loadBasemap, loadBasemapRing, mapLimit, ringStrips } from './loader';
 import { expandBbox, lonLatToTile, tileToLonLat } from './tiles';
@@ -183,14 +183,119 @@ describe('basemap meshes', () => {
     expect(outerWallTris).toBe(8);
     expect(courtyardWallTris).toBe(8);
 
-    // Textured wall and roof buckets carry world-metric UVs matching vertex counts.
+    // Textured wall and roof buckets carry world-metric UVs and linear vertex colours matching vertex counts.
     const wallVerts = meshes.buildingWalls.reduce((s, m) => s + m.vertexCount, 0);
     const roofVerts = meshes.buildingRoofs.reduce((s, m) => s + m.vertexCount, 0);
     expect(wallVerts).toBeGreaterThan(0);
     expect(roofVerts).toBeGreaterThan(0);
     for (const m of [...meshes.buildingWalls, ...meshes.buildingRoofs]) {
       expect(m.uvs.length).toBe(m.vertexCount * 2);
+      expect(m.colors.length).toBe(m.vertexCount * 3);
     }
+    expect(meshes.building.colors.length).toBe(meshes.building.vertexCount * 3);
+  });
+
+  it('produces rich architectural facade and roof variety without terracotta on large flat halls', () => {
+    const facades = new Set<number>();
+    const wallTints = new Set<number>();
+    const roofStyles = new Set<number>();
+    const roofShapes = new Set<string>();
+
+    // Sample 60 residential houses (12×9 m, 8 m tall).
+    for (let i = 0; i < 60; i++) {
+      const choice = pickBuildingStyle(i * 23, i * 17, 8, {
+        area: 108,
+        longLen: 12,
+        shortLen: 9,
+        fillRatio: 1,
+        isConvex: true,
+        hasHoles: false,
+        vertexCount: 4,
+      });
+      facades.add(choice.facade);
+      wallTints.add(choice.wallTintHex);
+      roofStyles.add(choice.roof);
+      roofShapes.add(choice.roofShape);
+    }
+    expect(facades.size).toBeGreaterThanOrEqual(4);
+    expect(wallTints.size).toBeGreaterThanOrEqual(10);
+    expect(roofStyles.size).toBeGreaterThanOrEqual(4);
+    expect(roofShapes.has('hipped')).toBe(true);
+    expect(roofShapes.has('gable')).toBe(true);
+    expect(roofShapes.has('flat')).toBe(true);
+
+    // Large commercial halls & courtyard blocks must use architectural flat roofs (concrete/gravel/metal), never terracotta tiles.
+    const flatAllowed = new Set(['concrete', 'gravel', 'metal']);
+    for (let i = 0; i < 40; i++) {
+      const hall = pickBuildingStyle(i * 41, -i * 29, 7, {
+        area: 900,
+        longLen: 45,
+        shortLen: 20,
+        fillRatio: 1,
+        isConvex: true,
+        hasHoles: false,
+        vertexCount: 4,
+      });
+      expect(hall.roofShape).toBe('flat');
+      expect(flatAllowed.has(BUILDING_ROOF_STYLES[hall.roof]!.id)).toBe(true);
+      expect(hall.hasRooftopDetails).toBe(true);
+      expect(hall.facade).toBeLessThan(BUILDING_FACADE_STYLES.length);
+    }
+  });
+
+  it('builds watertight upward-facing 3D pitched roofs on residential footprints and parapets on large halls', () => {
+    const houses = Array.from({ length: 16 }, (_, i) => ({
+      kind: 'building' as const,
+      rings: [
+        [
+          [i * 30, 0],
+          [i * 30 + 14, 0],
+          [i * 30 + 14, 9],
+          [i * 30, 9],
+        ] as [number, number][],
+      ],
+      height: 8,
+      minHeight: 0,
+    }));
+    const hall = {
+      kind: 'building' as const,
+      rings: [
+        [
+          [0, 50],
+          [50, 50],
+          [50, 80],
+          [0, 80],
+        ] as [number, number][],
+      ],
+      height: 7,
+      minHeight: 0,
+    };
+
+    const meshes = buildBasemapMeshes([...houses, hall]);
+    const pitchedBuckets = [3, 4, 5].map((idx) => meshes.buildingRoofs[idx]!);
+    let pitchedTris = 0;
+    let maxPitchedY = 0;
+    for (const m of pitchedBuckets) {
+      expect(m.uvs.length).toBe(m.vertexCount * 2);
+      expect(m.colors.length).toBe(m.vertexCount * 3);
+      for (let i = 0; i < m.indices.length; i += 3) {
+        const ia = m.indices[i]! * 3;
+        const ib = m.indices[i + 1]! * 3;
+        const ic = m.indices[i + 2]! * 3;
+        const ax = m.positions[ia]!, ay = m.positions[ia + 1]!, az = m.positions[ia + 2]!;
+        const bx = m.positions[ib]!, by = m.positions[ib + 1]!, bz = m.positions[ib + 2]!;
+        const cx = m.positions[ic]!, cy = m.positions[ic + 1]!, cz = m.positions[ic + 2]!;
+        const e1x = bx - ax, e1z = bz - az;
+        const e2x = cx - ax, e2z = cz - az;
+        const ny = e1z * e2x - e1x * e2z;
+        expect(ny).toBeGreaterThan(0);
+        maxPitchedY = Math.max(maxPitchedY, ay, by, cy);
+        pitchedTris++;
+      }
+    }
+    expect(pitchedTris).toBeGreaterThan(0);
+    // Ridge must rise noticeably above the 8 m eave height.
+    expect(maxPitchedY).toBeGreaterThan(9.5);
   });
 });
 

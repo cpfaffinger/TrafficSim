@@ -5,11 +5,20 @@ All textures in this directory are distributed under the Creative Commons Zero
 (CC0 1.0 Universal) Public Domain Dedication:
 https://creativecommons.org/publicdomain/zero/1.0/
 
-Source: ambientCG (https://ambientcg.com)
-- facade-brick.jpg      <- Facade018A (Color)
-- facade-classic.jpg    <- Facade020A (Color)
-- facade-modern.jpg     <- Facade006  (Color)
-- facade-sandstone.jpg  <- Facade021A (Color)
-- roof-terracotta.jpg   <- RoofingTiles012A (Color)
-- roof-clay.jpg         <- RoofingTiles014A (Color)
-- roof-slate.jpg        <- RoofingTiles015A (Color)
+Source: ambientCG (https://ambientcg.com) — Color maps (with AO/displacement relief baked for roofs):
+- facade-brick.jpg        <- Facade018A (Color)
+- facade-classic.jpg      <- Facade020A (Color)
+- facade-modern.jpg       <- Facade006  (Color)
+- facade-sandstone.jpg    <- Facade021A (Color)
+- facade-glass.jpg        <- Facade001  (Color)
+- facade-panel.jpg        <- Facade024A (Color)
+- facade-stone.jpg        <- Facade025A (Color)
+- facade-altbau.jpg       <- Derived from Concrete034 plaster grain + procedural architectural windows
+- facade-residential.jpg  <- Derived from Concrete034 plaster grain + procedural architectural windows/balconies
+- facade-industrial.jpg   <- Derived from Concrete034 plaster grain + procedural ribbed cladding & clerestory windows
+- roof-concrete.jpg       <- Concrete034 (Color + AO + membrane seams)
+- roof-gravel.jpg         <- Gravel022 (Color + AO)
+- roof-metal.jpg          <- CorrugatedSteel005 (Color + AO + displacement + standing seams)
+- roof-terracotta.jpg     <- RoofingTiles011A (Color + AO + displacement)
+- roof-anthracite.jpg     <- RoofingTiles013A (Color + AO + displacement)
+- roof-slate.jpg          <- RoofingTiles015A (Color)

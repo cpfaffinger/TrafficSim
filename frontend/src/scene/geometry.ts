@@ -8,6 +8,9 @@ export function toBufferGeometry(data: MeshData): THREE.BufferGeometry {
   if (data.uvs.length === data.vertexCount * 2 && data.uvs.length > 0) {
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.uvs, 2));
   }
+  if (data.colors.length === data.vertexCount * 3 && data.colors.length > 0) {
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(data.colors, 3));
+  }
   const index = data.vertexCount > 65_535 ? new Uint32Array(data.indices) : new Uint16Array(data.indices);
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeVertexNormals();

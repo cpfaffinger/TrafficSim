@@ -3,7 +3,7 @@ import { readGoldenFixtureJson } from '../test/goldenFixture';
 import { straightLink } from '../test/networkFactory';
 import { MeshData } from './meshData';
 import { parseNetworkPackage } from './parse';
-import { buildTerrainMesh, drapeOnTerrain, subdivide, terrainHeightAt, terrainRange } from './terrain';
+import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, subdivide, terrainHeightAt, terrainRange } from './terrain';
 import type { TerrainGrid } from './types';
 
 /** 3×2 samples, 10 m cells from (−10, 0): heights rise 1 m per column and 10 m per row. */
@@ -76,6 +76,14 @@ describe('buildTerrainMesh', () => {
     expect(yAt(20, 10)).toBeLessThan(1.0);
     // Distant hill & mountain above tunnel (north = 40) stay untouched at 10 - 1 = 9 m.
     expect(yAt(20, 40)).toBeCloseTo(9, 6);
+
+    // buildTerrainSurface.heightAt matches the rendered (offset + carved) terrain surface everywhere.
+    const surface = buildTerrainSurface(hill, 1, 257, { links: [road, tunnel] });
+    expect(surface.heightAt(20, 0)).toBeCloseTo(yAt(20, 0), 6);
+    expect(surface.heightAt(20, 10)).toBeCloseTo(yAt(20, 10), 6);
+    expect(surface.heightAt(20, 40)).toBeCloseTo(9, 6);
+    // Midpoint between carved north=10 and uncarved north=20 interpolates along the mesh triangle.
+    expect(surface.heightAt(20, 15)).toBeCloseTo((yAt(20, 10) + yAt(20, 20)) / 2, 6);
   });
 });
 

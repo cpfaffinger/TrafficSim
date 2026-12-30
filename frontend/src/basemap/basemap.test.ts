@@ -297,6 +297,44 @@ describe('basemap meshes', () => {
     // Ridge must rise noticeably above the 8 m eave height.
     expect(maxPitchedY).toBeGreaterThan(9.5);
   });
+
+  it('extends ground-level building walls below sloped and carved terrain while keeping roofs level and elevated parts intact', () => {
+    // Sloped hillside rising east (+0.25 m/m), with a deep road-carved trough near east = 10.
+    const datumAt = (east: number) => 10 + east * 0.25;
+    const groundAt = (east: number) => datumAt(east) - 1 - (Math.abs(east - 10) < 4 ? 3 : 0);
+
+    const meshes = buildBasemapMeshes(
+      [
+        { kind: 'building', rings: [square(0, 0, 20)], height: 10, minHeight: 0 },
+        { kind: 'building', rings: [square(4, 4, 8)], height: 22, minHeight: 10 },
+      ],
+      { buildingDatumAt: datumAt, buildingGroundAt: groundAt },
+    );
+
+    // Ground-level building: max datum over [0..20] is 10 + 5 = 15, so roof sits level at 25.
+    // Along the south/north edges passing over the carved trough at east=10 (ground = 12.5 - 1 - 3 = 8.5),
+    // wall bottoms must extend strictly below 8.5 m so no gap appears above the terrain.
+    const plainYs = meshes.building.positions.filter((_, i) => i % 3 === 1);
+    expect(Math.min(...plainYs)).toBeLessThan(8.5);
+    expect(plainYs.some((y) => Math.abs(y - 25) < 1e-6)).toBe(true);
+
+    // Textured wall mesh must also extend below the trough and preserve physical vertical UV scale.
+    const wallMesh = meshes.buildingWalls.find((m) => m.vertexCount > 0)!;
+    const wallYs = wallMesh.positions.filter((_, i) => i % 3 === 1);
+    expect(Math.min(...wallYs)).toBeLessThan(8.5);
+    // Negative v-coordinates on extended foundations wrap seamlessly without stretching upper floors.
+    const wallVs = wallMesh.uvs.filter((_, i) => i % 2 === 1);
+    expect(Math.min(...wallVs)).toBeLessThan(0);
+
+    // Elevated part (minHeight = 10, footprint east in [4..12], max datum = 13) must stay at 13 + 10 = 23, not drop to ground.
+    const elevatedOnly = buildBasemapMeshes(
+      [{ kind: 'building', rings: [square(4, 4, 8)], height: 22, minHeight: 10 }],
+      { buildingDatumAt: datumAt, buildingGroundAt: groundAt },
+    );
+    const elevYs = elevatedOnly.building.positions.filter((_, i) => i % 3 === 1);
+    expect(Math.min(...elevYs)).toBeCloseTo(23, 6);
+    expect(Math.max(...elevYs)).toBeCloseTo(35, 6);
+  });
 });
 
 describe('loadBasemap', () => {

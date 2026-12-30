@@ -849,16 +849,18 @@ export class NetworkScene {
         disposeGroup(this.basemapGroup);
         this.basemapBbox = bbox;
         this.basemapLoading = false;
-        const meshes = buildBasemapMeshes(result.polygons);
+        const buildingDatumAt = terrain ? (east: number, north: number) => terrainHeightAt(terrain, east, north) : undefined;
+        const buildingGroundAt = terrain
+          ? (east: number, north: number) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north) - 1
+          : () => this.ground.position.y;
+        const meshes = buildBasemapMeshes(result.polygons, { buildingDatumAt, buildingGroundAt });
         if (terrain) {
-          // Ground polygons follow the terrain at its sample spacing (#87); buildings per vertex.
+          // Ground polygons follow the terrain at its sample spacing (#87); buildings are anchored
+          // directly to the rendered terrain surface during extrusion so walls never float.
           for (const kind of ['landuse', 'park', 'water'] as const) {
             meshes[kind] = subdivide(meshes[kind], terrain.cellSize);
             drapeOnTerrain(meshes[kind], terrain);
           }
-          drapeOnTerrain(meshes.building, terrain);
-          for (const m of meshes.buildingWalls) drapeOnTerrain(m, terrain);
-          for (const m of meshes.buildingRoofs) drapeOnTerrain(m, terrain);
         }
         // Ground layers never hide roads, vehicles or markings: drawn first (terrain, landuse, park,
         // water) without writing depth, so on slopes where they rise above a road the road stays visible.

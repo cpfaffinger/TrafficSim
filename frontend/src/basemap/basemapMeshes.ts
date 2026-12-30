@@ -207,6 +207,63 @@ export type BasemapMeshes = Record<BasemapKind, MeshData> & {
   buildingRoofs: MeshData[];
 };
 
+export interface BuildBasemapOptions {
+  /**
+   * Nominal ground elevation `(east, north) => z` (m, ENU) used as the height datum for building
+   * roofs and elevated parts (`minHeight > 0`), e.g. raw `terrainHeightAt`. Defaults to `0`.
+   */
+  buildingDatumAt?: (east: number, north: number) => number;
+  /**
+   * Rendered terrain/ground surface elevation `(east, north) => z` (m, ENU) used to extend
+   * ground-level building walls (`minHeight <= 0`) down into the terrain so they never float on
+   * slopes, terrain offsets or road-carved corridors.
+   */
+  buildingGroundAt?: (east: number, north: number) => number;
+}
+
+/** Distance (m) between terrain samples along a building wall edge when anchoring its base. */
+const EDGE_GROUND_SAMPLE_STEP = 4;
+/** Extra depth (m) below the lowest rendered terrain point so Z-buffer clipping leaves zero gap. */
+const FOUNDATION_EMBED = 1.0;
+
+/** Highest nominal terrain elevation under a building's outer footprint (keeps roofs level and never buried). */
+function footprintDatumZ(
+  outer: readonly [number, number][],
+  datumAt: (east: number, north: number) => number,
+): number {
+  if (outer.length === 0) return 0;
+  let maxZ = -Infinity;
+  let sumX = 0;
+  let sumY = 0;
+  for (const [x, y] of outer) {
+    sumX += x;
+    sumY += y;
+    const z = datumAt(x, y);
+    if (z > maxZ) maxZ = z;
+  }
+  const centerZ = datumAt(sumX / outer.length, sumY / outer.length);
+  return centerZ > maxZ ? centerZ : maxZ;
+}
+
+/** Lowest rendered ground/terrain height along a building wall edge `(ax, ay) -> (bx, by)`. */
+function minEdgeGroundZ(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  groundAt: (east: number, north: number) => number,
+): number {
+  const len = Math.hypot(bx - ax, by - ay);
+  const steps = Math.max(1, Math.ceil(len / EDGE_GROUND_SAMPLE_STEP));
+  let minZ = Infinity;
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const z = groundAt(ax + (bx - ax) * t, ay + (by - ay) * t);
+    if (z < minZ) minZ = z;
+  }
+  return minZ;
+}
+
 function hash2d(cx: number, cy: number, salt: number): number {
   const gx = Math.round(cx * 2);
   const gy = Math.round(cy * 2);
@@ -361,7 +418,7 @@ export function pickBuildingStyle(
 }
 
 /** Triangulates ground polygons and extrudes buildings into one merged mesh per kind & style. */
-export function buildBasemapMeshes(polygons: readonly BasemapPolygon[]): BasemapMeshes {
+export function buildBasemapMeshes(polygons: readonly BasemapPolygon[], options?: BuildBasemapOptions): BasemapMeshes {
   const out: BasemapMeshes = {
     water: new MeshData(),
     park: new MeshData(),
@@ -372,8 +429,8 @@ export function buildBasemapMeshes(polygons: readonly BasemapPolygon[]): Basemap
   };
   for (const p of polygons) {
     if (p.kind === 'building') {
-      extrude(out.building, p);
-      extrudeTextured(out.buildingWalls, out.buildingRoofs, p);
+      extrude(out.building, p, options);
+      extrudeTextured(out.buildingWalls, out.buildingRoofs, p, options);
     } else {
       flat(out[p.kind], p.rings, GROUND_LEVEL[p.kind]);
     }
@@ -612,7 +669,7 @@ function ringSignedArea2(ring: readonly [number, number][]): number {
   return sum;
 }
 
-function extrude(mesh: MeshData, p: BasemapPolygon): void {
+function extrude(mesh: MeshData, p: BasemapPolygon, options?: BuildBasemapOptions): void {
   const outer = p.rings[0] ? cleanRing(p.rings[0]) : [];
   if (outer.length >= 3) {
     let sx = 0;
@@ -625,8 +682,13 @@ function extrude(mesh: MeshData, p: BasemapPolygon): void {
     mesh.setColor(hexToLinearRgb(tint));
   }
   const top = p.height ?? 10;
-  const bottom = Math.min(p.minHeight ?? 0, top - 0.5);
-  flat(mesh, p.rings, top);
+  const minH = p.minHeight ?? 0;
+  const bottom = Math.min(minH, top - 0.5);
+  const isGrounded = minH <= 0;
+  const datumZ = options?.buildingDatumAt && outer.length >= 3 ? footprintDatumZ(outer, options.buildingDatumAt) : 0;
+  const topZ = datumZ + top;
+  const nominalBottomZ = datumZ + bottom;
+  flat(mesh, p.rings, topZ);
   for (let r = 0; r < p.rings.length; r++) {
     const cleaned = cleanRing(p.rings[r]!);
     if (cleaned.length < 3) continue;
@@ -640,11 +702,15 @@ function extrude(mesh: MeshData, p: BasemapPolygon): void {
     for (let i = 0; i < ring.length; i++) {
       const [ax, ay] = ring[i]!;
       const [bx, by] = ring[(i + 1) % ring.length]!;
+      const quadBottomZ =
+        isGrounded && options?.buildingGroundAt
+          ? Math.min(nominalBottomZ, minEdgeGroundZ(ax, ay, bx, by, options.buildingGroundAt) - FOUNDATION_EMBED)
+          : nominalBottomZ;
       mesh.fan([
-        [ax, ay, bottom],
-        [bx, by, bottom],
-        [bx, by, top],
-        [ax, ay, top],
+        [ax, ay, quadBottomZ],
+        [bx, by, quadBottomZ],
+        [bx, by, topZ],
+        [ax, ay, topZ],
       ]);
     }
   }
@@ -1009,7 +1075,7 @@ function emitPitchedRoof(
   roofMesh.setColor(null);
 }
 
-function extrudeTextured(walls: MeshData[], roofs: MeshData[], p: BasemapPolygon): void {
+function extrudeTextured(walls: MeshData[], roofs: MeshData[], p: BasemapPolygon, options?: BuildBasemapOptions): void {
   const cleanedRings = p.rings.map(cleanRing).filter((r) => r.length >= 3);
   const rawOuter = cleanedRings[0];
   if (!rawOuter || rawOuter.length < 3) return;
@@ -1033,8 +1099,13 @@ function extrudeTextured(walls: MeshData[], roofs: MeshData[], p: BasemapPolygon
   const cx = sumX / ccwOuter.length;
   const cy = sumY / ccwOuter.length;
   const top = p.height ?? 10;
-  const bottom = Math.min(p.minHeight ?? 0, top - 0.5);
+  const minH = p.minHeight ?? 0;
+  const bottom = Math.min(minH, top - 0.5);
   const wallH = Math.max(0.5, top - bottom);
+  const isGrounded = minH <= 0;
+  const datumZ = options?.buildingDatumAt ? footprintDatumZ(ccwOuter, options.buildingDatumAt) : 0;
+  const topZ = datumZ + top;
+  const nominalBottomZ = datumZ + bottom;
   const area = Math.abs(outerArea2) * 0.5;
   const obb = orientedBoundingBox(ccwOuter);
   const fillRatio = area / Math.max(obb.longLen * obb.shortLen, 0.1);
@@ -1065,29 +1136,34 @@ function extrudeTextured(walls: MeshData[], roofs: MeshData[], p: BasemapPolygon
       const [bx, by] = ring[(i + 1) % ring.length]!;
       const edgeLen = Math.hypot(bx - ax, by - ay);
       if (edgeLen < 1e-4) continue;
+      const quadBottomZ =
+        isGrounded && options?.buildingGroundAt
+          ? Math.min(nominalBottomZ, minEdgeGroundZ(ax, ay, bx, by, options.buildingGroundAt) - FOUNDATION_EMBED)
+          : nominalBottomZ;
+      const vBot = (quadBottomZ - nominalBottomZ) / wallSpec.tileHeightM;
       const uEnd = edgeLen / wallSpec.tileWidthM;
-      const i0 = wallMesh.vertexUv([ax, ay, bottom], 0, 0);
-      const i1 = wallMesh.vertexUv([bx, by, bottom], uEnd, 0);
-      const i2 = wallMesh.vertexUv([bx, by, top], uEnd, vTop);
-      const i3 = wallMesh.vertexUv([ax, ay, top], 0, vTop);
+      const i0 = wallMesh.vertexUv([ax, ay, quadBottomZ], 0, vBot);
+      const i1 = wallMesh.vertexUv([bx, by, quadBottomZ], uEnd, vBot);
+      const i2 = wallMesh.vertexUv([bx, by, topZ], uEnd, vTop);
+      const i3 = wallMesh.vertexUv([ax, ay, topZ], 0, vTop);
       wallMesh.quad(i0, i1, i2, i3);
     }
   }
   wallMesh.setColor(null);
 
   if (style.roofShape !== 'flat') {
-    emitPitchedRoof(wallMesh, wallSpec, wallColor, roofMesh, roofSpec, roofColor, ccwOuter, obb, top, vTop, style.roofShape);
+    emitPitchedRoof(wallMesh, wallSpec, wallColor, roofMesh, roofSpec, roofColor, ccwOuter, obb, topZ, vTop, style.roofShape);
     return;
   }
 
   // Flat architectural roof: recessed deck with OBB-aligned texture seams + raised parapet coping rim + rooftop details.
   const parapetH = wallH >= 5 ? 0.48 : 0.25;
-  const deckZ = top - parapetH;
+  const deckZ = topZ - parapetH;
   roofMesh.setColor(roofColor);
   flat(roofMesh, p.rings, deckZ, roofSpec.tileSizeM, obb);
   roofMesh.setColor(null);
 
-  emitFlatParapet(roofs[ROOF_CONCRETE]!, orientedRings, top, deckZ, style.copingTintHex);
+  emitFlatParapet(roofs[ROOF_CONCRETE]!, orientedRings, topZ, deckZ, style.copingTintHex);
 
   if (style.hasRooftopDetails) {
     emitRooftopDetails(roofs, orientedRings, obb, deckZ, area, hash2d(cx, cy, 19));

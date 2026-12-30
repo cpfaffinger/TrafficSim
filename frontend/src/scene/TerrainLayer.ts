@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrainMesh, terrainRange, type TerrainCarveSources } from '../network/terrain';
+import { buildTerrainSurface, terrainRange, type TerrainCarveSources, type TerrainSurface } from '../network/terrain';
 import type { TerrainGrid } from '../network/types';
 import { disposeGroup, toBufferGeometry } from './geometry';
 
@@ -15,17 +15,25 @@ const TERRAIN_OFFSET = 1;
 export class TerrainLayer {
   readonly group = new THREE.Group();
   private range: [number, number] | null = null;
+  private surface: TerrainSurface | null = null;
 
   /** Shows the terrain of a package (null removes it), carving vertices under road corridors. */
   load(terrain: TerrainGrid | undefined | null, carve?: TerrainCarveSources): void {
     this.clear();
     if (!terrain) return;
+    const surface = buildTerrainSurface(terrain, TERRAIN_OFFSET, 257, carve);
     const material = new THREE.MeshLambertMaterial({ color: TERRAIN_COLOR, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
-    const mesh = new THREE.Mesh(toBufferGeometry(buildTerrainMesh(terrain, TERRAIN_OFFSET, 257, carve)), material);
+    const mesh = new THREE.Mesh(toBufferGeometry(surface.mesh), material);
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = -4;
     this.group.add(mesh);
+    this.surface = surface;
     this.range = terrainRange(terrain);
+  }
+
+  /** Exact rendered terrain height in metres (scene y / ENU z) at `(east, north)`, or null without terrain. */
+  heightAt(east: number, north: number): number | null {
+    return this.surface ? this.surface.heightAt(east, north) : null;
   }
 
   /** Lowest terrain height in metres (scene y), or null without terrain. */
@@ -40,5 +48,6 @@ export class TerrainLayer {
   clear(): void {
     disposeGroup(this.group);
     this.range = null;
+    this.surface = null;
   }
 }

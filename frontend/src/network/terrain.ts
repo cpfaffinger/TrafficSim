@@ -11,6 +11,12 @@ export interface TerrainCarveSources {
   connectors?: readonly Connector[];
 }
 
+export interface TerrainSurface {
+  readonly mesh: MeshData;
+  /** Exact rendered terrain height (m, ENU z) at `(east, north)`, including offset and road carving. */
+  heightAt(east: number, north: number): number;
+}
+
 /** Minimum vertical clearance (m) carved below road corridors so hillside triangles never poke through asphalt. */
 const ROAD_CARVE_CLEARANCE = 1.1;
 
@@ -40,12 +46,13 @@ export function terrainRange(t: TerrainGrid): [min: number, max: number] {
 }
 
 /**
- * Height-field mesh of the grid, `offset` metres below the terrain (roads and draped basemap stay on
- * top). Grids larger than `maxSide` samples per side are decimated to keep the vertex count sane.
- * When `carve` is provided, every terrain vertex adjacent to a non-tunnel road corridor is depressed
- * below the smoothed road elevation so hillside triangles never poke through road surfaces.
+ * Height-field mesh and exact surface height sampler of the grid, `offset` metres below the terrain
+ * (roads and draped basemap stay on top). Grids larger than `maxSide` samples per side are decimated
+ * to keep the vertex count sane. When `carve` is provided, every terrain vertex adjacent to a
+ * non-tunnel road corridor is depressed below the smoothed road elevation so hillside triangles
+ * never poke through road surfaces.
  */
-export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carve?: TerrainCarveSources): MeshData {
+export function buildTerrainSurface(t: TerrainGrid, offset = 1, maxSide = 257, carve?: TerrainCarveSources): TerrainSurface {
   const mesh = new MeshData();
   const step = Math.max(1, Math.ceil(Math.max(t.columns, t.rows) / maxSide));
   const cols: number[] = [];
@@ -137,7 +144,33 @@ export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carv
       mesh.quad(a, a + 1, a + n + 1, a + n);
     }
   }
-  return mesh;
+
+  const heightAt = (east: number, north: number): number => {
+    const fx = Math.min(Math.max((east - t.west) / t.cellSize, 0), t.columns - 1);
+    const fy = Math.min(Math.max((north - t.south) / t.cellSize, 0), t.rows - 1);
+    const j = Math.min(Math.floor(fx / step), n - 2);
+    const i = Math.min(Math.floor(fy / step), m - 2);
+    const cSpan = cols[j + 1]! - cols[j]!;
+    const rSpan = rows[i + 1]! - rows[i]!;
+    const tx = cSpan > 0 ? Math.min(Math.max((fx - cols[j]!) / cSpan, 0), 1) : 0;
+    const ty = rSpan > 0 ? Math.min(Math.max((fy - rows[i]!) / rSpan, 0), 1) : 0;
+    const sw = zs[i * n + j]!;
+    const se = zs[i * n + j + 1]!;
+    const nw = zs[(i + 1) * n + j]!;
+    const ne = zs[(i + 1) * n + j + 1]!;
+    // Matches MeshData.quad(sw, se, ne, nw) diagonal (sw -> ne).
+    return tx >= ty ? sw + tx * (se - sw) + ty * (ne - se) : sw + ty * (nw - sw) + tx * (ne - nw);
+  };
+
+  return { mesh, heightAt };
+}
+
+/**
+ * Height-field mesh of the grid, `offset` metres below the terrain (roads and draped basemap stay on
+ * top). Grids larger than `maxSide` samples per side are decimated to keep the vertex count sane.
+ */
+export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carve?: TerrainCarveSources): MeshData {
+  return buildTerrainSurface(t, offset, maxSide, carve).mesh;
 }
 
 /** Lifts every vertex of a mesh (scene coordinates) by the terrain height under it. */

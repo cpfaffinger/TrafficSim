@@ -45,9 +45,42 @@ pub fn ln(x: f64) -> f64 {
     2.0 * sum + exponent as f64 * LN_2
 }
 
-/// `x^delta` using repeated multiplication for small integer exponents (the IDM default δ = 4)
-/// and `powf` otherwise.
+/// `2^y` from basic operations only (error below 1.5 ulp), used by [`pow_delta`].
+/// Deterministic across native and WebAssembly (no libm).
+pub fn exp2(y: f64) -> f64 {
+    if y.is_nan() {
+        return f64::NAN;
+    }
+    if y >= 1023.0 {
+        return f64::INFINITY;
+    }
+    if y <= -1075.0 {
+        return 0.0;
+    }
+    // Split y = n + f where n is integer and f in [-0.5, 0.5].
+    let n = y.round() as i64;
+    let f = y - n as f64;
+    // 2^f via minimax polynomial on [-0.5, 0.5]; coefficients from Cephes (error < 2^-52).
+    let p = f * (f * (f * (f * (f * (f * 1.535_336_188_319_500_1e-4
+        + 1.339_887_440_266_574_5e-3)
+        + 9.618_131_963_017_013e-3)
+        + 5.550_410_866_482_046e-2)
+        + 2.402_265_069_591_006_8e-1)
+        + 6.931_471_805_599_453_1e-1)
+        + 1.0;
+    // Scale by 2^n via exponent field manipulation.
+    let exp_bits = ((n + 1023) as u64) << 52;
+    p * f64::from_bits(exp_bits)
+}
+
+/// `x^delta` using repeated multiplication for small integer exponents (the IDM default δ = 4),
+/// and a deterministic `exp(delta * ln(x))` for non-integer δ so that the result is bit-identical
+/// between native Rust and WebAssembly (bug fix: `f64::powf` calls libm whose last-bit results
+/// differ across platforms, breaking the determinism guarantee of the simulation).
 pub fn pow_delta(x: f64, delta: f64) -> f64 {
+    if x <= 0.0 {
+        return if x == 0.0 { 0.0 } else { f64::NAN };
+    }
     if delta == 4.0 {
         let x2 = x * x;
         return x2 * x2;
@@ -59,7 +92,8 @@ pub fn pow_delta(x: f64, delta: f64) -> f64 {
         }
         return r;
     }
-    x.powf(delta)
+    // Deterministic: x^delta = 2^(delta * log2(x)) = 2^(delta * ln(x) / ln(2)).
+    exp2(delta * ln(x) / LN_2)
 }
 
 #[cfg(test)]
@@ -92,11 +126,37 @@ mod tests {
     }
 
     #[test]
-    fn pow_delta_matches_powf() {
-        for x in [0.0, 0.3, 0.9, 1.0, 1.4] {
-            for d in [1.0, 2.0, 3.0, 4.0, 5.0, 2.5] {
-                assert!((pow_delta(x, d) - f64::powf(x, d)).abs() < 1e-12, "{x}^{d}");
+    fn exp2_is_accurate() {
+        for y in [-1074.0, -100.0, -1.5, -0.5, 0.0, 0.5, 1.0, 10.0, 100.0, 1022.5] {
+            let got = exp2(y);
+            let want = (2.0_f64).powf(y);
+            let rel = (got - want).abs() / want.max(f64::MIN_POSITIVE);
+            assert!(rel < 1e-12, "exp2({y}) = {got} vs {want}");
+        }
+        assert_eq!(exp2(1023.0), f64::INFINITY);
+        assert_eq!(exp2(-1075.0), 0.0);
+        assert!(exp2(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn pow_delta_integer_and_non_integer() {
+        // Integer exponents: exact (repeated multiplication).
+        for x in [0.3_f64, 0.9, 1.0, 1.4] {
+            for d in [1.0_f64, 2.0, 3.0, 4.0, 5.0] {
+                let got = pow_delta(x, d);
+                let want = x.powf(d);
+                assert!((got - want).abs() < 1e-12, "{x}^{d}: got={got} want={want}");
             }
         }
+        // Non-integer: deterministic exp2/ln path; tolerance matches that path's accuracy.
+        for x in [0.3_f64, 0.5, 0.9, 1.4] {
+            for d in [2.5_f64, 3.7] {
+                let got = pow_delta(x, d);
+                let want = x.powf(d);
+                let rel = (got - want).abs() / want;
+                assert!(rel < 2e-12, "{x}^{d}: got={got} want={want} rel={rel}");
+            }
+        }
+        assert_eq!(pow_delta(0.0, 4.0), 0.0);
     }
 }

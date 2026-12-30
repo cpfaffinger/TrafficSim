@@ -838,7 +838,9 @@ impl Simulation {
         self.rebuild_lists();
         self.update_travel_times();
         self.sample_metrics();
-        self.net.signals.states_into(self.time, &mut self.signal_state);
+        // Evaluate signals at the time this step will end at, not the previous step's time
+        // (bug fix: was self.time, which is one Δt behind for the current step).
+        self.net.signals.states_into(self.time + self.dt, &mut self.signal_state);
         self.update_actuated();
         self.update_pedestrian_signals();
         // Buses first; the cars queued at the same entry wait for them (`transit_departing`).
@@ -855,6 +857,10 @@ impl Simulation {
         self.update_transit();
         self.steps += 1;
         self.time = self.steps as f64 * self.dt;
+        // Record history after the step counter is updated so slot(self.steps, 0) written here
+        // is the same slot follow_vehicle will read as "current" in the next step
+        // (bug fix: previously history was written at steps_new but read during compute_accelerations
+        // at steps_old, causing an effective reaction-time shift of one Δt).
         self.record_history();
         if let Some(m) = self.metrics.as_deref_mut()
             && self.steps.is_multiple_of(m.bucket_steps)

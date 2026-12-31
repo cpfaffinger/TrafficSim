@@ -869,14 +869,21 @@ impl Simulation {
         true
     }
 
-    /// Inserts a vehicle at standstill at `frac × length` on the rightmost allowed lane (a
-    /// driveway), when the leader is far enough ahead and the follower can stop comfortably.
+    /// Inserts a vehicle at standstill at `frac × length` on the rightmost allowed lane that has a
+    /// connector to the next link of its route (a driveway), when the leader is far enough ahead
+    /// and the follower can stop comfortably. Without such a lane: the rightmost allowed one.
     fn try_insert_along(&mut self, link: u32, p: &Pending) -> bool {
         let info = &self.net.links[link as usize];
         let pr = &p.params;
         let mask = pr.class.mask();
-        let Some(lane) = (info.first_lane..info.first_lane + info.lane_count)
-            .find(|&l| self.net.lanes[l as usize].class_mask & mask != 0)
+        let next = self.routes[p.route as usize].get(1).copied();
+        let lanes = info.first_lane..info.first_lane + info.lane_count;
+        let allowed = |l: &u32| self.net.lanes[*l as usize].class_mask & mask != 0;
+        let on_route = |l: &u32| next.is_none_or(|n| self.net.choose_connector(*l, n, mask) != NONE);
+        let Some(lane) = lanes
+            .clone()
+            .find(|l| allowed(l) && on_route(l))
+            .or_else(|| lanes.clone().find(allowed))
         else {
             return false;
         };

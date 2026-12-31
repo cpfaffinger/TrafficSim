@@ -45,42 +45,37 @@ pub fn ln(x: f64) -> f64 {
     2.0 * sum + exponent as f64 * LN_2
 }
 
-/// `2^y` from basic operations only (error below 1.5 ulp), used by [`pow_delta`].
-/// Deterministic across native and WebAssembly (no libm).
+/// `2^y` from basic operations only (relative error about 1e-15), used by [`pow_delta`].
+/// Bit-identical on native and WebAssembly (no libm). Returns 0 below `-1075` and infinity from
+/// `1024`.
 pub fn exp2(y: f64) -> f64 {
     if y.is_nan() {
         return f64::NAN;
     }
-    if y >= 1023.0 {
+    if y >= 1024.0 {
         return f64::INFINITY;
     }
     if y <= -1075.0 {
         return 0.0;
     }
-    // Split y = n + f where n is integer and f in [-0.5, 0.5].
+    // y = n + f with f in [-0.5, 0.5]; 2^f = exp(f ln 2), Taylor series with |x| <= 0.3466.
     let n = y.round() as i64;
-    let f = y - n as f64;
-    // 2^f via minimax polynomial on [-0.5, 0.5]; coefficients from Cephes (error < 2^-52).
-    let p = f * (f * (f * (f * (f * (f * 1.535_336_188_319_500_1e-4
-        + 1.339_887_440_266_574_5e-3)
-        + 9.618_131_963_017_013e-3)
-        + 5.550_410_866_482_046e-2)
-        + 2.402_265_069_591_006_8e-1)
-        + 6.931_471_805_599_453_1e-1)
-        + 1.0;
-    // Scale by 2^n via exponent field manipulation.
-    let exp_bits = ((n + 1023) as u64) << 52;
-    p * f64::from_bits(exp_bits)
+    let x = (y - n as f64) * LN_2;
+    let (mut term, mut sum) = (1.0, 1.0);
+    for k in 1..=20 {
+        term *= x / f64::from(k);
+        sum += term;
+    }
+    // 2^n in two exact halves, so neither factor over- or underflows on its own.
+    let (n1, n2) = (n / 2, n - n / 2);
+    let pow2 = |e: i64| f64::from_bits(((e + 1023) as u64) << 52);
+    sum * pow2(n1) * pow2(n2)
 }
 
-/// `x^delta` using repeated multiplication for small integer exponents (the IDM default δ = 4),
-/// and a deterministic `exp(delta * ln(x))` for non-integer δ so that the result is bit-identical
-/// between native Rust and WebAssembly (bug fix: `f64::powf` calls libm whose last-bit results
-/// differ across platforms, breaking the determinism guarantee of the simulation).
+/// `x^delta` using repeated multiplication for small integer exponents (the IDM default δ = 4)
+/// and `exp2(delta · log2(x))` from [`ln`] and [`exp2`] otherwise: `f64::powf` calls the platform's
+/// libm, whose last bits differ between native and WebAssembly.
 pub fn pow_delta(x: f64, delta: f64) -> f64 {
-    if x <= 0.0 {
-        return if x == 0.0 { 0.0 } else { f64::NAN };
-    }
     if delta == 4.0 {
         let x2 = x * x;
         return x2 * x2;
@@ -92,10 +87,11 @@ pub fn pow_delta(x: f64, delta: f64) -> f64 {
         }
         return r;
     }
-    // Deterministic: x^delta = 2^(delta * log2(x)) = 2^(delta * ln(x) / ln(2)).
+    if x <= 0.0 {
+        return if x == 0.0 { 0.0 } else { f64::NAN };
+    }
     exp2(delta * ln(x) / LN_2)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,7 +129,8 @@ mod tests {
             let rel = (got - want).abs() / want.max(f64::MIN_POSITIVE);
             assert!(rel < 1e-12, "exp2({y}) = {got} vs {want}");
         }
-        assert_eq!(exp2(1023.0), f64::INFINITY);
+        assert_eq!(exp2(1023.0), 2.0_f64.powi(1023));
+        assert_eq!(exp2(1024.0), f64::INFINITY);
         assert_eq!(exp2(-1075.0), 0.0);
         assert!(exp2(f64::NAN).is_nan());
     }

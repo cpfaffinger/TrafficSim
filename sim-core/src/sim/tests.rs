@@ -3861,3 +3861,26 @@ fn snapshot_heading_never_flips_on_backwards_or_sideways_seam_connectors() {
         );
     }
 }
+
+/// A vehicle inserted along a link (driveway, `autoZones`) stands on a lane that continues on its
+/// route, not on the rightmost lane regardless: lane 0 of `wide` ends at M, so it would have to
+/// re-route at once.
+#[test]
+fn insertion_along_a_link_picks_a_lane_that_continues_on_the_route() {
+    let mut s = sim(&crate::synth::lane_drop(), quiet());
+    let (wide, narrow) = (
+        s.network().link_index("wide").unwrap(),
+        s.network().link_index("narrow").unwrap(),
+    );
+    let params = car();
+    let route = s.route_id(wide, narrow, Fit::of(&params), false).unwrap();
+    let pending = demand::Pending {
+        params,
+        route,
+        frac: 0.5,
+    };
+    assert!(s.try_insert(wide, &pending));
+    let v = s.vehicles().last().unwrap();
+    assert_eq!(s.network().lanes[v.seg as usize].index, 1, "lane 0 ends at M");
+    assert_ne!(v.next_conn, NONE, "the lane has a connector on the route");
+}

@@ -21,7 +21,6 @@ use super::transit::Kerb;
 use super::{LaneChangeEvent, Simulation};
 use crate::idm::IdmParams;
 use crate::network::{NONE, Network};
-use crate::routing::LANE_CHOICE_ROOM;
 
 /// Room (m) beyond its own length that a discretionary lane change leaves at the start of the
 /// target lane for a vehicle about to enter it from a connector (#164): what the junction
@@ -720,7 +719,7 @@ impl Simulation {
                     };
                     // A route the connector's lane cannot follow through short links comes last.
                     let to_lane = self.net.connectors[c as usize].to_lane;
-                    let stuck = self.net.seg_length[to_lane as usize] < LANE_CHOICE_ROOM
+                    let stuck = self.net.seg_length[to_lane as usize] < super::lane_room(&self.net, to_lane)
                         && !super::leads_on(&self.net, &self.routes[route as usize], to_lane, 1, mask, 4);
                     let cost = if stuck { 1.0e6 } else { 0.0 }
                         + conn_time

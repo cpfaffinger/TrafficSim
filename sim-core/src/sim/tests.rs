@@ -3884,3 +3884,40 @@ fn insertion_along_a_link_picks_a_lane_that_continues_on_the_route() {
     assert_eq!(s.network().lanes[v.seg as usize].index, 1, "lane 0 ends at M");
     assert_ne!(v.next_conn, NONE, "the lane has a connector on the route");
 }
+
+/// A 60 m link at 120 km/h leaves 1.8 s: too short to change lanes on. A lane that only leads to
+/// the wrong branch of the fork behind it therefore does not lead on along the route (the vehicle
+/// has to change lanes on the link before), while the same link at urban speed has room.
+#[test]
+fn a_fast_link_is_too_short_to_change_lanes_on_before_a_fork() {
+    let fork = |speed: f64| {
+        let mut b = NetBuilder::new();
+        b.node("A", 0.0, 0.0, NodeControl::Boundary)
+            .node("M", 500.0, 0.0, NodeControl::None)
+            .node("F", 560.0, 0.0, NodeControl::None)
+            .node("B1", 1000.0, 50.0, NodeControl::Boundary)
+            .node("B2", 1000.0, -50.0, NodeControl::Boundary)
+            .link("in", "A", "M", 2, speed)
+            .link("mid", "M", "F", 2, speed)
+            .link("out1", "F", "B1", 1, speed)
+            .link("out2", "F", "B2", 1, speed)
+            .connect("i0", "in", 0, "mid", 0, Priority::Major)
+            .connect("i1", "in", 1, "mid", 1, Priority::Major)
+            .connect("m0", "mid", 0, "out1", 0, Priority::Major)
+            .connect("m1", "mid", 1, "out2", 0, Priority::Major);
+        b.network()
+    };
+    let mask = VehicleClass::Car.mask();
+    for (speed, lane1_leads_on) in [(33.3, false), (13.9, true)] {
+        let net = fork(speed);
+        let link = |id: &str| net.link_index(id).unwrap();
+        let lane = |id: &str, i: u32| net.link_lane(link(id), i).unwrap();
+        let route = [link("in"), link("mid"), link("out1")];
+        assert!(leads_on(&net, &route, lane("in", 0), 1, mask, 4), "speed {speed}");
+        assert_eq!(
+            leads_on(&net, &route, lane("in", 1), 1, mask, 4),
+            lane1_leads_on,
+            "speed {speed}"
+        );
+    }
+}

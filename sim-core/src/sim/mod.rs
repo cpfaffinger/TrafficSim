@@ -433,6 +433,15 @@ use perception::exponential;
 
 use crate::routing::LANE_CHOICE_ROOM;
 
+/// Seconds of driving at the speed limit a lane must offer to count as long enough to change lanes on.
+const LANE_ROOM_SECONDS: f64 = 3.0;
+
+/// Road (m) a lane needs to count as long enough to change lanes on: at least
+/// [`LANE_CHOICE_ROOM`], on fast roads the distance driven in [`LANE_ROOM_SECONDS`].
+pub(super) fn lane_room(net: &Network, lane: u32) -> f64 {
+    LANE_CHOICE_ROOM.max(net.seg_speed_limit[lane as usize] * LANE_ROOM_SECONDS)
+}
+
 /// Whether `lane` leads along `route` from `route[idx]` on: some connector reaches that link on a
 /// lane that is long enough to change lanes or itself leads on (up to `depth` links ahead).
 pub(super) fn leads_on(net: &Network, route: &[u32], lane: u32, idx: usize, mask: u8, depth: u32) -> bool {
@@ -446,7 +455,7 @@ pub(super) fn leads_on(net: &Network, route: &[u32], lane: u32, idx: usize, mask
         let info = &net.connectors[c as usize];
         info.to_link == next
             && info.class_mask & mask != 0
-            && (net.seg_length[info.to_lane as usize] >= LANE_CHOICE_ROOM
+            && (net.seg_length[info.to_lane as usize] >= lane_room(net, info.to_lane)
                 || leads_on(net, route, info.to_lane, idx + 1, mask, depth - 1))
     })
 }
@@ -472,7 +481,7 @@ pub(super) fn choose_on_route(net: &Network, route: &[u32], lane: u32, idx: usiz
         if leads_on(net, route, info.to_lane, idx + 1, mask, 3) {
             return c;
         }
-        if room == NONE && net.seg_length[info.to_lane as usize] >= LANE_CHOICE_ROOM {
+        if room == NONE && net.seg_length[info.to_lane as usize] >= lane_room(net, info.to_lane) {
             room = c;
         }
     }

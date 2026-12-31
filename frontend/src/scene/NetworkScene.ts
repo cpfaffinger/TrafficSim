@@ -63,7 +63,9 @@ function addRibbon(data: MeshData, line: [number, number, number][], width: numb
 
 /** Vertex-colored gradient sky dome shown around the horizon in first-person driver view. */
 function createSkyDome(): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(2600, 28, 18);
+  // Radius matches the RTS camera far plane (5000 m) so the dome never clips into view at
+  // altitude; driver view uses a shorter far plane (3500 m) but stays well inside this.
+  const geo = new THREE.SphereGeometry(5500, 28, 18);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const zenith = new THREE.Color(0x3b7eb8);
@@ -584,7 +586,10 @@ export class NetworkScene {
       this.simulation.hiddenId = null;
       this.skyDome.visible = false;
       this.camera.fov = 45;
+      this.camera.near = 1;
+      this.camera.far = 5000;
       this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
       this.controls.enabled = true;
       if (options.restoreCamera !== false && this.savedCameraState) {
         this.controls.setState(this.savedCameraState);
@@ -849,17 +854,20 @@ export class NetworkScene {
         disposeGroup(this.basemapGroup);
         this.basemapBbox = bbox;
         this.basemapLoading = false;
-        const buildingDatumAt = terrain ? (east: number, north: number) => terrainHeightAt(terrain, east, north) : undefined;
+        const buildingDatumAt = terrain ? (east: number, north: number) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north) : undefined;
         const buildingGroundAt = terrain
-          ? (east: number, north: number) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north) - 1
+          ? (east: number, north: number) => (this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north)) - 1
           : () => this.ground.position.y;
         const meshes = buildBasemapMeshes(result.polygons, { buildingDatumAt, buildingGroundAt });
         if (terrain) {
           // Ground polygons follow the terrain at its sample spacing (#87); buildings are anchored
           // directly to the rendered terrain surface during extrusion so walls never float.
+          // Use the same carved/decimated surface as buildings (this.terrain.heightAt) so ground
+          // and building footprints share one consistent height source (bug fix: was raw terrainHeightAt
+          // which differs from the decimated mesh on hilly terrain, causing seams).
           for (const kind of ['landuse', 'park', 'water'] as const) {
             meshes[kind] = subdivide(meshes[kind], terrain.cellSize);
-            drapeOnTerrain(meshes[kind], terrain);
+            drapeOnTerrain(meshes[kind], terrain, (east, north) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north));
           }
         }
         // Ground layers never hide roads, vehicles or markings: drawn first (terrain, landuse, park,

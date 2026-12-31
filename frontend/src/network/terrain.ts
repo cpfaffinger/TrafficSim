@@ -173,12 +173,16 @@ export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carv
   return buildTerrainSurface(t, offset, maxSide, carve).mesh;
 }
 
-/** Lifts every vertex of a mesh (scene coordinates) by the terrain height under it. */
-export function drapeOnTerrain(mesh: MeshData, t: TerrainGrid): void {
+/** Lifts every vertex of a mesh (scene coordinates) by the terrain height under it.
+ * An optional `heightFn` overrides the default bilinear grid lookup so callers can
+ * use the carved/decimated surface instead of the raw grid (bug fix: ground polygons
+ * and buildings must use the same height source to avoid seams on hilly terrain).
+ */
+export function drapeOnTerrain(mesh: MeshData, t: TerrainGrid, heightFn?: (east: number, north: number) => number): void {
   const p = mesh.positions;
   for (let i = 0; i < p.length; i += 3) {
     // Scene x = east, z = −north.
-    p[i + 1] = p[i + 1]! + terrainHeightAt(t, p[i]!, -p[i + 2]!);
+    p[i + 1] = p[i + 1]! + (heightFn ? heightFn(p[i]!, -p[i + 2]!) : terrainHeightAt(t, p[i]!, -p[i + 2]!));
   }
 }
 

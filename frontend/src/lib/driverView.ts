@@ -119,7 +119,7 @@ export function stepDriverView(
     // Defense-in-depth: reject physically impossible single-frame reversals (> ~105° in < 100 ms).
     const dHeading = Math.abs(rawDHeading) > 1.8 && safeDt < 0.1 ? 0 : rawDHeading;
 
-    const instPitch = ds > 0.05 ? Math.max(-0.22, Math.min(0.22, Math.atan2(dz, ds))) : prev.pitchRad * 0.96;
+    const instPitch = ds > 0.05 ? Math.max(-0.35, Math.min(0.35, Math.atan2(dz, ds))) : prev.pitchRad * 0.96;
     const instYawRate = ds > 0.02 ? Math.max(-1.5, Math.min(1.5, dHeading / safeDt)) : 0;
     // Subtle cornering roll proportional to lateral acceleration (yawRate * speed).
     const latAccel = instYawRate * pose.speed;

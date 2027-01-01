@@ -228,6 +228,34 @@ export function terrainBounds(t: TerrainGrid): TerrainBounds {
   return { west: t.west, south: t.south, east: t.west + (t.columns - 1) * t.cellSize, north: t.south + (t.rows - 1) * t.cellSize };
 }
 
+/** Width (m) inside the terrain data over which the relief shading fades out. */
+export const EDGE_FADE_WIDTH = 240;
+
+/**
+ * Weight (0..1) of the relief lighting at a point: 1 in the interior, smoothly 0 at the edge of the
+ * height data and beyond, so the terrain does not end in a visible line where the data stops.
+ */
+export function edgeFade(east: number, north: number, bounds: TerrainBounds, width = EDGE_FADE_WIDTH): number {
+  const inside = Math.min(east - bounds.west, bounds.east - east, north - bounds.south, bounds.north - north);
+  const t = Math.min(1, Math.max(0, inside / width));
+  return t * t * (3 - 2 * t);
+}
+
+/** Blends the normals of a terrain mesh (scene coordinates) towards straight up near the data edge. */
+export function fadeNormalsAtEdge(positions: ArrayLike<number>, normals: Float32Array, bounds: TerrainBounds): void {
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    const w = edgeFade(positions[i]!, -positions[i + 2]!, bounds);
+    if (w >= 1) continue;
+    const x = normals[i]! * w;
+    const z = normals[i + 2]! * w;
+    const y = normals[i + 1]! * w + (1 - w);
+    const len = Math.hypot(x, y, z) || 1;
+    normals[i] = x / len;
+    normals[i + 1] = y / len;
+    normals[i + 2] = z / len;
+  }
+}
+
 /**
  * Smooth surface normals (scene coordinates: x east, y up, z −north) for the vertices of a mesh
  * draped on the terrain: the gradient of the height field at every vertex, so flat polygons lying on
@@ -252,10 +280,11 @@ export function terrainNormals(
     }
     const gradEast = (heightAt(east + step, north) - heightAt(east - step, north)) / (2 * step);
     const gradNorth = (heightAt(east, north + step) - heightAt(east, north - step)) / (2 * step);
-    const length = Math.hypot(gradEast, gradNorth, 1);
-    out[i] = -gradEast / length;
+    const relief = bounds ? edgeFade(east, north, bounds) : 1;
+    const length = Math.hypot(gradEast * relief, gradNorth * relief, 1);
+    out[i] = (-gradEast * relief) / length;
     out[i + 1] = 1 / length;
-    out[i + 2] = gradNorth / length;
+    out[i + 2] = (gradNorth * relief) / length;
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrainSurface, refineFor, terrainRange, type TerrainCarveSources, type TerrainSurface } from '../network/terrain';
+import { buildTerrainSurface, fadeNormalsAtEdge, refineFor, terrainBounds, terrainRange, type TerrainCarveSources, type TerrainSurface } from '../network/terrain';
 import type { TerrainGrid } from '../network/types';
 import { disposeGroup, toBufferGeometry } from './geometry';
 
@@ -24,7 +24,11 @@ export class TerrainLayer {
     if (!terrain) return;
     const surface = buildTerrainSurface(terrain, TERRAIN_OFFSET, 257, carve, refineFor(terrain));
     const material = new THREE.MeshLambertMaterial({ color: TERRAIN_COLOR, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
-    const mesh = new THREE.Mesh(toBufferGeometry(surface.mesh), material);
+    const geometry = toBufferGeometry(surface.mesh);
+    const normal = geometry.getAttribute('normal');
+    fadeNormalsAtEdge(geometry.getAttribute('position').array, normal.array as Float32Array, terrainBounds(terrain));
+    normal.needsUpdate = true;
+    const mesh = new THREE.Mesh(geometry, material);
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = -4;
     this.group.add(mesh);

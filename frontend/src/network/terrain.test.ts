@@ -3,7 +3,7 @@ import { readGoldenFixtureJson } from '../test/goldenFixture';
 import { straightLink } from '../test/networkFactory';
 import { MeshData } from './meshData';
 import { parseNetworkPackage } from './parse';
-import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, refineFor, subdivide, terrainHeightAt, terrainNormals, terrainRange } from './terrain';
+import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, edgeFade, fadeNormalsAtEdge, refineFor, subdivide, terrainHeightAt, terrainNormals, terrainRange } from './terrain';
 import type { TerrainGrid } from './types';
 
 /** 3×2 samples, 10 m cells from (−10, 0): heights rise 1 m per column and 10 m per row. */
@@ -164,8 +164,8 @@ describe('terrainNormals', () => {
     expect(north[2]).toBeCloseTo(0.1 / Math.hypot(0.1, 1), 6);
     expect(north[0]).toBeCloseTo(0, 6);
     // Beyond the last height sample there is no relief: straight up, also where the slope would lean.
-    const bounds = { west: -10, south: 0, east: 10, north: 10 };
-    const mixed = terrainNormals([0, 5, -5, 50, 5, -5, 0, 5, 50, -50, 5, -5], (e) => 0.1 * e, 10, bounds);
+    const bounds = { west: -1000, south: -1000, east: 1000, north: 1000 };
+    const mixed = terrainNormals([0, 5, 0, 1500, 5, 0, 0, 5, 1500, -1500, 5, 0], (e) => 0.1 * e, 10, bounds);
     expect(mixed[0]).toBeLessThan(-0.05); // inside: leans
     expect([...mixed.slice(3)]).toEqual([0, 1, 0, 0, 1, 0, 0, 1, 0]); // east, north and west of the grid
     // Unit length everywhere.
@@ -231,5 +231,24 @@ describe('subdivide', () => {
     };
     expect(area(fine)).toBeCloseTo(area(mesh), 6);
     expect(subdivide(mesh, 1000).triangleCount).toBe(1);
+  });
+});
+
+describe('edgeFade', () => {
+  const box = { west: 0, south: 0, east: 1000, north: 1000 };
+  it('is 1 inside, 0 at and beyond the edge, and monotonic in between', () => {
+    expect(edgeFade(500, 500, box)).toBe(1);
+    expect(edgeFade(0, 500, box)).toBe(0);
+    expect(edgeFade(-50, 500, box)).toBe(0);
+    expect(edgeFade(120, 500, box, 240)).toBeCloseTo(0.5, 6);
+    expect(edgeFade(60, 500, box, 240)).toBeLessThan(edgeFade(180, 500, box, 240));
+  });
+
+  it('turns normals to straight up at the edge and keeps interior ones', () => {
+    const positions = [500, 0, -500, 0, 0, -500];
+    const normals = new Float32Array([0.6, 0.8, 0, 0.6, 0.8, 0]);
+    fadeNormalsAtEdge(positions, normals, box);
+    expect(Array.from(normals.slice(0, 3))).toEqual([expect.closeTo(0.6, 5), expect.closeTo(0.8, 5), 0]);
+    expect(Array.from(normals.slice(3, 6))).toEqual([0, 1, 0]);
   });
 });

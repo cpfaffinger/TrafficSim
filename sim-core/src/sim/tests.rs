@@ -3978,3 +3978,71 @@ fn blocked_lane_changers_are_let_in() {
         );
     }
 }
+
+/// Mean entry headway (s) of the middle half of a standing queue released by a signal, per lane.
+fn discharge_headway(lanes: u32, lc_off: bool, tweak: impl Fn(&mut VehicleParams)) -> (f64, f64) {
+    let mut b = NetBuilder::new();
+    b.node("W", -300.0, 0.0, NodeControl::Boundary)
+        .node("J", 0.0, 0.0, NodeControl::Signal)
+        .node("E", 300.0, 0.0, NodeControl::Boundary)
+        .link("in", "W", "J", lanes, 13.9)
+        .link("out", "J", "E", lanes, 13.9);
+    for l in 0..lanes {
+        b.connect(&format!("go{l}"), "in", l, "out", l, Priority::Signal);
+    }
+    b.signal("J", 120.0, &[("g", 40.0, 100.0, 3.0)]);
+    for l in 0..lanes {
+        b.connector_mut(&format!("go{l}")).signal_group = Some("g".into());
+    }
+    let mut cfg = quiet();
+    if lc_off {
+        cfg.lane_change.interval = 1_000_000;
+    }
+    let mut s = sim(&b, cfg);
+    s.set_event_logging(true);
+    for l in 0..lanes {
+        for k in 0..20 {
+            let mut p = car();
+            tweak(&mut p);
+            s.place_vehicle("in", l, 290.0 - 7.5 * f64::from(k), 0.0, "out", p)
+                .unwrap();
+        }
+    }
+    println!(
+        "PROBE conflicts c0={:?} c1={:?}",
+        s.net.conflicts(0),
+        if lanes > 1 {
+            s.net.conflicts(1).to_vec()
+        } else {
+            vec![]
+        }
+    );
+    while s.time() < 110.0 {
+        s.step();
+    }
+    for c in 0..lanes {
+        println!(
+            "PROBE entries c{c}={}",
+            s.entry_log().iter().filter(|e| e.connector == c).count()
+        );
+    }
+    let mut times: Vec<f64> = s
+        .entry_log()
+        .iter()
+        .filter(|e| e.connector == 0)
+        .map(|e| e.time)
+        .collect();
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = times.len();
+    let (lo, hi) = (n / 4, n * 3 / 4);
+    ((times[hi] - times[lo]) / (hi - lo) as f64, times[0] - 40.0)
+}
+
+#[test]
+fn signal_queue_discharge_headway_is_pinned() {
+    // Measured 2.3 s per vehicle on one lane (HCM saturation flow: about 1.9 s). Reaching 1.9 s
+    // needs a time headway of 1.0 s, which lifts motorway capacity to about 3000 veh/h/lane, so the
+    // car parameters stay; this pins the value so a change of the car model shows up here.
+    let (headway, _) = discharge_headway(1, false, |_| {});
+    assert!((2.2..=2.5).contains(&headway), "{headway}");
+}

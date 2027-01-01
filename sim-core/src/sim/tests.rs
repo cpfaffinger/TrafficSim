@@ -3921,3 +3921,50 @@ fn a_fast_link_is_too_short_to_change_lanes_on_before_a_fork() {
         );
     }
 }
+
+/// #81 extended: a vehicle of the target lane brakes softly for a vehicle whose mandatory lane
+/// change is blocked (it is level with or ahead of its front), the changer drops back behind the
+/// vehicle ahead in the target lane, and neither ever accelerates because of it.
+#[test]
+fn blocked_lane_changers_are_let_in() {
+    let mut s = sim(&corridor(2, 500.0, 25.0), quiet());
+    let follower = s.place_vehicle("up", 1, 100.0, 20.0, "down", car()).unwrap() as usize;
+    let changer = s.place_vehicle("up", 0, 105.0, 20.0, "down", car()).unwrap() as usize;
+    let leader = s.place_vehicle("up", 1, 112.0, 20.0, "down", car()).unwrap() as usize;
+    s.rebuild_lists();
+    let idm = s.vehicles[follower].params.idm(25.0);
+    // Nobody wants to change: no effect.
+    assert_eq!(s.cooperative_limit(follower, &idm), None);
+    s.vehicles[changer].lc_wish = 1;
+    s.wishers = 1;
+    let coop = s.config.merging.max_cooperative_deceleration;
+    // The follower behind lets the changer in, with at most the cooperative deceleration.
+    assert_eq!(s.cooperative_limit(follower, &idm), Some(-coop));
+    // The changer drops back behind the vehicle ahead in the target lane (rear 7.5 m, front 112 m).
+    let drop_back = s.cooperative_limit(changer, &idm).unwrap();
+    assert!((-coop..0.0).contains(&drop_back), "{drop_back}");
+    // The vehicle ahead in the target lane is not asked to do anything.
+    assert_eq!(s.cooperative_limit(leader, &idm), None);
+    // A follower whose own leader is between it and the changer does not brake for it.
+    s.vehicles[changer].pos = 125.0;
+    s.rebuild_lists();
+    assert_eq!(s.cooperative_limit(follower, &idm), None);
+    // Switched off by `merging.cooperation`.
+    s.vehicles[changer].pos = 105.0;
+    s.rebuild_lists();
+    s.config.merging.cooperation = false;
+    assert_eq!(s.cooperative_limit(follower, &idm), None);
+    s.config.merging.cooperation = true;
+    // A standing queue does not cooperate: nobody could open a gap.
+    s.vehicles[follower].speed = 1.0;
+    assert_eq!(s.cooperative_limit(follower, &idm), None);
+    // Nor does a town road (13.9 m/s): the junctions decide there.
+    let mut town = sim(&corridor(2, 500.0, 13.9), quiet());
+    let f = town.place_vehicle("up", 1, 100.0, 12.0, "down", car()).unwrap() as usize;
+    let c = town.place_vehicle("up", 0, 105.0, 12.0, "down", car()).unwrap() as usize;
+    town.vehicles[c].lc_wish = 1;
+    town.wishers = 1;
+    town.rebuild_lists();
+    let idm = town.vehicles[f].params.idm(13.9);
+    assert_eq!(town.cooperative_limit(f, &idm), None);
+}

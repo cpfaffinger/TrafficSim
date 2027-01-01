@@ -186,7 +186,8 @@ impl Default for NavigationConfig {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MergingConfig {
-    /// Vehicles next to an ending lane let a merging vehicle ahead of them in (zipper).
+    /// Vehicles next to an ending lane let a merging vehicle ahead of them in (zipper), and vehicles let
+    /// in a vehicle whose mandatory lane change is blocked (fork, exit), up to maxCooperativeDeceleration.
     pub cooperation: bool,
     /// Distance before the end of the ending lane in which mergers are let in (m).
     pub cooperation_distance: f64,

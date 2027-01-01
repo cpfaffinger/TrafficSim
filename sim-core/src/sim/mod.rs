@@ -115,6 +115,9 @@ pub struct Vehicle {
     pub stop_done: bool,
     /// Time until the next lane change is allowed (s).
     pub lc_timer: f64,
+    /// Direction (-1 right, +1 left) of a mandatory lane change that is blocked right now, 0 if none:
+    /// drivers in that lane make room (cooperative_limit).
+    pub lc_wish: i8,
     /// Lateral offset from the lane centre (m, positive = left): follows the lane-change progress
     /// (#108), or decays to 0 after an instantaneous change (`laneChange.duration = 0`).
     pub lat_offset: f64,
@@ -408,6 +411,8 @@ pub struct Simulation {
     /// Coordinated signal cluster controllers (active when actuated/smart, passive otherwise).
     actuated: Vec<actuated::Controller>,
     scratch_acc: Vec<f64>,
+    /// Vehicles with a blocked mandatory lane change in this step (Vehicle::lc_wish).
+    wishers: u32,
     log_events: bool,
     lane_change_log: Vec<LaneChangeEvent>,
     entry_log: Vec<EntryEvent>,
@@ -574,6 +579,7 @@ impl Simulation {
             metrics,
             actuated,
             scratch_acc: Vec::new(),
+            wishers: 0,
             log_events: false,
             lane_change_log: Vec::new(),
             entry_log: Vec::new(),
@@ -770,6 +776,7 @@ impl Simulation {
             wait: 0.0,
             stop_done: false,
             lc_timer: 0.0,
+            lc_wish: 0,
             lat_offset: 0.0,
             lc_from: NONE,
             lc_progress: 0.0,
@@ -1071,6 +1078,9 @@ impl Simulation {
                     a.limit(yield_acc);
                 }
             }
+        }
+        if let Some(limit) = self.cooperative_limit(i, &idm) {
+            a.limit(limit);
         }
         let lapse = (perceive && self.time < v.lapse_until).then_some(v.acc);
         let acc = a.resolve(

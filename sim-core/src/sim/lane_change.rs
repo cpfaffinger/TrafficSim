@@ -58,6 +58,15 @@ type Around = (Option<(u32, f64)>, Option<(u32, f64)>);
 const REROUTE_BEFORE_END: f64 = 15.0;
 /// MOBIL bias (m/s²) towards lanes that continue two links ahead on the route.
 const STRATEGIC_BIAS: f64 = 1.0;
+/// Vehicles of a neighbour lane this far (m) ahead of a vehicle's front are let in by it (cooperative_limit).
+const COOPERATION_AHEAD: f64 = 30.0;
+/// Below this speed (m/s) a vehicle does not cooperate: in a standing or creeping queue everybody is
+/// equally slow, a gap never opens and holding back only keeps the queue from dissolving.
+const COOPERATION_MIN_SPEED: f64 = 3.0;
+/// Only on roads with at least this speed limit (m/s, 54 km/h): a lane change takes seconds there and a
+/// blocked one makes vehicles miss their fork. In town the junctions decide, and holding back at short
+/// links only builds queues (congested_short_block_grids_keep_their_throughput).
+const COOPERATION_MIN_LIMIT: f64 = 15.0;
 
 #[derive(Clone, Copy)]
 struct Neighbour {
@@ -81,7 +90,9 @@ impl Neighbour {
 impl Simulation {
     pub(super) fn lane_change_phase(&mut self) {
         let interval = u64::from(self.config.lane_change.interval);
+        self.wishers = 0;
         for i in 0..self.vehicles.len() {
+            self.vehicles[i].lc_wish = 0;
             let v = &self.vehicles[i];
             if !self.net.is_lane(v.seg) || v.claimed != NONE {
                 continue;
@@ -145,6 +156,10 @@ impl Simulation {
             }
             if let Some(target) = self.evaluate_lane_change(i, mandatory, zone_start) {
                 self.apply_lane_change(i, target, mandatory.is_some());
+            } else if let Some(d) = mandatory.filter(|_| !waits) {
+                // Blocked: traffic in the target lane makes room (ending lanes have their own zipper).
+                self.vehicles[i].lc_wish = d.signum() as i8;
+                self.wishers += 1;
             }
         }
     }
@@ -400,6 +415,85 @@ impl Simulation {
             .then_some((j, m.pos * len / len_r))
     }
 
+    /// Cooperative lane changing (#81 extended): the strongest braking (never an acceleration) that
+    /// vehicle `i` applies to let a vehicle with a blocked mandatory lane change (`lc_wish`) in,
+    /// at most `merging.maxCooperativeDeceleration`.
+    ///
+    /// - *Follower*: a vehicle in the target lane brakes for a changer whose front is level with or
+    ///   ahead of its own, up to [`COOPERATION_AHEAD`] metres, as if it were its leader; a changer
+    ///   alongside counts with the standstill gap, so the follower falls back until the changer fits
+    ///   in front of it. Not when its own leader is between them.
+    /// - *Changer*: a vehicle that wants to change drops back behind the nearest vehicle of the
+    ///   target lane that is ahead of its front, so that it can enter behind it.
+    pub(super) fn cooperative_limit(&self, i: usize, idm: &IdmParams) -> Option<f64> {
+        let (net, v) = (&self.net, &self.vehicles[i]);
+        if !self.config.merging.cooperation
+            || (self.wishers == 0 && v.lc_wish == 0)
+            || v.speed < COOPERATION_MIN_SPEED
+            || !net.is_lane(v.seg)
+            || net.seg_speed_limit[v.seg as usize] < COOPERATION_MIN_LIMIT
+        {
+            return None;
+        }
+        let floor = -self.config.merging.max_cooperative_deceleration;
+        let lane = &net.lanes[v.seg as usize];
+        let link = &net.links[lane.link as usize];
+        let (len, speed) = (net.seg_length[v.seg as usize], v.speed);
+        let mut limit: Option<f64> = None;
+        let mut take = |acc: f64| {
+            if acc < 0.0 {
+                limit = Some(limit.map_or(acc.max(floor), |l| l.min(acc.max(floor))));
+            }
+        };
+        if self.wishers > 0 {
+            for side in [-1_i32, 1] {
+                let idx = lane.index as i32 + side;
+                if !(0..link.lane_count as i32).contains(&idx) {
+                    continue;
+                }
+                let adj = link.first_lane + idx as u32;
+                let list = &self.seg_vehicles[adj as usize];
+                let len_adj = net.seg_length[adj as usize];
+                let s = v.pos * len_adj / len;
+                // Vehicles of the neighbour lane level with or ahead of the front, nearest first.
+                let ahead = list.partition_point(|&j| self.vehicles[j as usize].pos >= s);
+                for &j in list[..ahead].iter().rev() {
+                    let m = &self.vehicles[j as usize];
+                    if m.pos > s + COOPERATION_AHEAD {
+                        break;
+                    }
+                    if i32::from(m.lc_wish) != -side {
+                        continue;
+                    }
+                    let m_pos = m.pos * len / len_adj;
+                    let own_leader_between = v.rank > 0 && {
+                        let l = self.seg_vehicles[v.seg as usize][v.rank as usize - 1];
+                        self.vehicles[l as usize].pos < m_pos
+                    };
+                    if !own_leader_between {
+                        let gap = (m_pos - m.params.length - v.pos).max(idm.minimum_gap);
+                        take(idm.acceleration(speed, gap, speed - m.speed));
+                    }
+                    break;
+                }
+            }
+        }
+        if v.lc_wish != 0 {
+            let idx = lane.index as i32 + i32::from(v.lc_wish);
+            if (0..link.lane_count as i32).contains(&idx) {
+                let target = link.first_lane + idx as u32;
+                let list = &self.seg_vehicles[target as usize];
+                let s = v.pos * net.seg_length[target as usize] / len;
+                let ahead = list.partition_point(|&j| self.vehicles[j as usize].pos > s);
+                if let Some(&j) = ahead.checked_sub(1).and_then(|k| list.get(k)) {
+                    let lead = &self.vehicles[j as usize];
+                    let gap = (lead.pos - lead.params.length - s).max(idm.minimum_gap);
+                    take(idm.acceleration(speed, gap, speed - lead.speed));
+                }
+            }
+        }
+        limit
+    }
     /// Nearest vehicle about to enter `lane` from an incoming connector (or from the lane before
     /// an empty connector): front position relative to the lane start (negative) and index.
     pub(super) fn incoming_follower(&self, lane: u32) -> Option<(f64, u32)> {

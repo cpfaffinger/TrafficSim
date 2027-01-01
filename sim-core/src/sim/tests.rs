@@ -3955,16 +3955,26 @@ fn blocked_lane_changers_are_let_in() {
     s.config.merging.cooperation = false;
     assert_eq!(s.cooperative_limit(follower, &idm), None);
     s.config.merging.cooperation = true;
-    // A standing queue does not cooperate: nobody could open a gap.
-    s.vehicles[follower].speed = 1.0;
-    assert_eq!(s.cooperative_limit(follower, &idm), None);
-    // Nor does a town road (13.9 m/s): the junctions decide there.
-    let mut town = sim(&corridor(2, 500.0, 13.9), quiet());
-    let f = town.place_vehicle("up", 1, 100.0, 12.0, "down", car()).unwrap() as usize;
-    let c = town.place_vehicle("up", 0, 105.0, 12.0, "down", car()).unwrap() as usize;
-    town.vehicles[c].lc_wish = 1;
-    town.wishers = 1;
-    town.rebuild_lists();
-    let idm = town.vehicles[f].params.idm(13.9);
-    assert_eq!(town.cooperative_limit(f, &idm), None);
+    // A standing, creeping or stop-and-go queue does not cooperate: nobody could open a gap.
+    for slow in [1.0, 7.9] {
+        s.vehicles[follower].speed = slow;
+        assert_eq!(s.cooperative_limit(follower, &idm), None, "{slow} m/s");
+    }
+    s.vehicles[follower].speed = 8.0;
+    assert!(s.cooperative_limit(follower, &idm).is_some());
+    // Nor does a slow road (8.3 m/s = 30 km/h): the junctions decide there. A 50 km/h road takes part.
+    for (limit, cooperates) in [(8.3, false), (13.9, true)] {
+        let mut road = sim(&corridor(2, 500.0, limit), quiet());
+        let f = road.place_vehicle("up", 1, 100.0, 9.0, "down", car()).unwrap() as usize;
+        let c = road.place_vehicle("up", 0, 105.0, 9.0, "down", car()).unwrap() as usize;
+        road.vehicles[c].lc_wish = 1;
+        road.wishers = 1;
+        road.rebuild_lists();
+        let idm = road.vehicles[f].params.idm(limit);
+        assert_eq!(
+            road.cooperative_limit(f, &idm).is_some(),
+            cooperates,
+            "{limit} m/s"
+        );
+    }
 }

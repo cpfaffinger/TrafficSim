@@ -58,15 +58,16 @@ type Around = (Option<(u32, f64)>, Option<(u32, f64)>);
 const REROUTE_BEFORE_END: f64 = 15.0;
 /// MOBIL bias (m/s²) towards lanes that continue two links ahead on the route.
 const STRATEGIC_BIAS: f64 = 1.0;
-/// Vehicles of a neighbour lane this far (m) ahead of a vehicle's front are let in by it (cooperative_limit).
+/// Vehicles of a neighbour lane this far (m) ahead of a vehicle's front are let in by it (`cooperative_limit`).
 const COOPERATION_AHEAD: f64 = 30.0;
-/// Below this speed (m/s) a vehicle does not cooperate: in a standing or creeping queue everybody is
-/// equally slow, a gap never opens and holding back only keeps the queue from dissolving.
-const COOPERATION_MIN_SPEED: f64 = 3.0;
-/// Only on roads with at least this speed limit (m/s, 54 km/h): a lane change takes seconds there and a
-/// blocked one makes vehicles miss their fork. In town the junctions decide, and holding back at short
-/// links only builds queues (congested_short_block_grids_keep_their_throughput).
-const COOPERATION_MIN_LIMIT: f64 = 15.0;
+/// Below this speed (m/s, 29 km/h) a vehicle does not cooperate: in a standing, creeping or stop-and-go
+/// queue everybody is equally slow, a gap never opens and holding back only keeps the queue from
+/// dissolving (Krems 3 and the 3x3 grid: 3 m/s and 6 m/s cost up to 6 % throughput, 8 m/s none).
+const COOPERATION_MIN_SPEED: f64 = 8.0;
+/// Only on roads with at least this speed limit (m/s, 47 km/h: 50 km/h roads take part): a lane change
+/// takes seconds there and a blocked one makes vehicles miss their fork. On slower roads the junctions
+/// decide (`congested_short_block_grids_keep_their_throughput`).
+const COOPERATION_MIN_LIMIT: f64 = 13.0;
 
 #[derive(Clone, Copy)]
 struct Neighbour {

@@ -116,7 +116,7 @@ pub struct Vehicle {
     /// Time until the next lane change is allowed (s).
     pub lc_timer: f64,
     /// Direction (-1 right, +1 left) of a mandatory lane change that is blocked right now, 0 if none:
-    /// drivers in that lane make room (cooperative_limit).
+    /// drivers in that lane make room (`cooperative_limit`).
     pub lc_wish: i8,
     /// Lateral offset from the lane centre (m, positive = left): follows the lane-change progress
     /// (#108), or decays to 0 after an instantaneous change (`laneChange.duration = 0`).
@@ -411,7 +411,7 @@ pub struct Simulation {
     /// Coordinated signal cluster controllers (active when actuated/smart, passive otherwise).
     actuated: Vec<actuated::Controller>,
     scratch_acc: Vec<f64>,
-    /// Vehicles with a blocked mandatory lane change in this step (Vehicle::lc_wish).
+    /// Vehicles with a blocked mandatory lane change in this step (`Vehicle::lc_wish`).
     wishers: u32,
     log_events: bool,
     lane_change_log: Vec<LaneChangeEvent>,

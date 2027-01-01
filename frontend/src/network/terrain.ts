@@ -104,45 +104,64 @@ export function buildTerrainSurface(
     }
   }
 
+  // Mesh cell under (east, north): lower-left vertex indices and the position inside the cell.
+  const cellAt = (east: number, north: number) => {
+    const fx = Math.min(Math.max((east - t.west) / t.cellSize, 0), t.columns - 1);
+    const fy = Math.min(Math.max((north - t.south) / t.cellSize, 0), t.rows - 1);
+    const j = Math.min(Math.floor(fx / unit), n - 2);
+    const i = Math.min(Math.floor(fy / unit), m - 2);
+    const cSpan = cols[j + 1]! - cols[j]!;
+    const rSpan = rows[i + 1]! - rows[i]!;
+    const tx = cSpan > 0 ? Math.min(Math.max((fx - cols[j]!) / cSpan, 0), 1) : 0;
+    const ty = rSpan > 0 ? Math.min(Math.max((fy - rows[i]!) / rSpan, 0), 1) : 0;
+    return { i, j, tx, ty };
+  };
+  const eastEnd = t.west + (t.columns - 1) * t.cellSize;
+  const northEnd = t.south + (t.rows - 1) * t.cellSize;
+
   if (carve) {
-    const gridStep = unit * t.cellSize;
     const clearance = Math.max(offset, ROAD_CARVE_CLEARANCE);
+    /**
+     * Lowers the vertices of the mesh triangle under `(east, north)` just enough for the surface there
+     * to be at most `cap`, each by its share of the triangle (least total change). Lowering only ever
+     * lowers other points, so a point that was satisfied stays satisfied.
+     */
+    const lowerTo = (east: number, north: number, cap: number) => {
+      if (east < t.west || north < t.south || east > eastEnd || north > northEnd) return;
+      const { i, j, tx, ty } = cellAt(east, north);
+      const sw = i * n + j;
+      const nw = sw + n;
+      const [v0, w0, v1, w1, v2, w2] = tx >= ty ? [sw, 1 - tx, sw + 1, tx - ty, nw + 1, ty] : [sw, 1 - ty, nw, ty - tx, nw + 1, tx];
+      const excess = zs[v0!]! * w0! + zs[v1!]! * w1! + zs[v2!]! * w2! - cap;
+      if (excess <= 0) return;
+      const norm = w0! * w0! + w1! * w1! + w2! * w2!;
+      zs[v0!] = zs[v0!]! - (excess * w0!) / norm;
+      zs[v1!] = zs[v1!]! - (excess * w1!) / norm;
+      zs[v2!] = zs[v2!]! - (excess * w2!) / norm;
+    };
+
+    // Road footprint: samples every half cell along the line and across its width, so the surface under
+    // the whole carriageway stays below it; the terrain next to the road is not touched more than that.
     const carvePolyline = (line: readonly Vec3[], halfWidth: number) => {
-      if (line.length < 2) return;
-      const pad = halfWidth + gridStep + 0.5;
+      const spacing = (unit * t.cellSize) / 2;
+      const across = [-1, -0.5, 0, 0.5, 1].map((f) => f * (halfWidth + 0.3));
       for (let s = 0; s < line.length - 1; s++) {
         const a = line[s]!;
         const b = line[s + 1]!;
-        const minX = Math.min(a[0], b[0]) - pad;
-        const maxX = Math.max(a[0], b[0]) + pad;
-        const minY = Math.min(a[1], b[1]) - pad;
-        const maxY = Math.max(a[1], b[1]) + pad;
-        const jMin = Math.max(0, Math.floor((minX - t.west) / gridStep));
-        const jMax = Math.min(n - 1, Math.ceil((maxX - t.west) / gridStep) + 1);
-        const iMin = Math.max(0, Math.floor((minY - t.south) / gridStep));
-        const iMax = Math.min(m - 1, Math.ceil((maxY - t.south) / gridStep) + 1);
-        if (jMin > jMax || iMin > iMax) continue;
         const dx = b[0] - a[0];
         const dy = b[1] - a[1];
         const dz = b[2] - a[2];
-        const len2 = dx * dx + dy * dy;
-        for (let i = iMin; i <= iMax; i++) {
-          const north = t.south + rows[i]! * t.cellSize;
-          for (let j = jMin; j <= jMax; j++) {
-            const east = t.west + cols[j]! * t.cellSize;
-            const u = len2 > 1e-9 ? Math.max(0, Math.min(1, ((east - a[0]) * dx + (north - a[1]) * dy) / len2)) : 0;
-            const cx = a[0] + dx * u;
-            const cy = a[1] + dy * u;
-            if (Math.abs(east - cx) <= pad && Math.abs(north - cy) <= pad) {
-              const cap = a[2] + dz * u - clearance;
-              const idx = i * n + j;
-              if (zs[idx]! > cap) zs[idx] = cap;
-            }
-          }
+        const length = Math.hypot(dx, dy);
+        const steps = Math.max(1, Math.ceil(length / spacing));
+        const nx = length > 1e-9 ? -dy / length : 0;
+        const ny = length > 1e-9 ? dx / length : 0;
+        for (let k = 0; k <= steps; k++) {
+          const u = k / steps;
+          const cap = a[2] + dz * u - clearance;
+          for (const side of across) lowerTo(a[0] + dx * u + nx * side, a[1] + dy * u + ny * side, cap);
         }
       }
     };
-
     const linkById = new Map<string, Link>();
     for (const link of carve.links) {
       linkById.set(link.id, link);
@@ -178,14 +197,7 @@ export function buildTerrainSurface(
   }
 
   const heightAt = (east: number, north: number): number => {
-    const fx = Math.min(Math.max((east - t.west) / t.cellSize, 0), t.columns - 1);
-    const fy = Math.min(Math.max((north - t.south) / t.cellSize, 0), t.rows - 1);
-    const j = Math.min(Math.floor(fx / unit), n - 2);
-    const i = Math.min(Math.floor(fy / unit), m - 2);
-    const cSpan = cols[j + 1]! - cols[j]!;
-    const rSpan = rows[i + 1]! - rows[i]!;
-    const tx = cSpan > 0 ? Math.min(Math.max((fx - cols[j]!) / cSpan, 0), 1) : 0;
-    const ty = rSpan > 0 ? Math.min(Math.max((fy - rows[i]!) / rSpan, 0), 1) : 0;
+    const { i, j, tx, ty } = cellAt(east, north);
     const sw = zs[i * n + j]!;
     const se = zs[i * n + j + 1]!;
     const nw = zs[(i + 1) * n + j]!;
@@ -193,7 +205,6 @@ export function buildTerrainSurface(
     // Matches MeshData.quad(sw, se, ne, nw) diagonal (sw -> ne).
     return tx >= ty ? sw + tx * (se - sw) + ty * (ne - se) : sw + ty * (nw - sw) + tx * (ne - nw);
   };
-
   return { mesh, heightAt };
 }
 

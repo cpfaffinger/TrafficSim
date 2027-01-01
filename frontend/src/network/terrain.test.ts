@@ -71,9 +71,17 @@ describe('buildTerrainMesh', () => {
       throw new Error(`missing vertex (${east}, ${north})`);
     };
 
-    // Vertices under and directly adjacent to the road (north = 0 and north = 10) are depressed below road z = 2.
+    // The vertex under the road is depressed below road z = 2, the one next to it only as far as the width of the
+    // carriageway needs, and the surface under the whole carriageway (east 5..35, north -3.5..3.5) stays below it.
     expect(yAt(20, 0)).toBeLessThan(1.0);
-    expect(yAt(20, 10)).toBeLessThan(1.0);
+    expect(yAt(20, 10)).toBeLessThan(9);
+    expect(yAt(20, 10)).toBeGreaterThan(1);
+    const under = buildTerrainSurface(hill, 1, 257, { links: [road, tunnel] });
+    for (let east = 5; east <= 35; east += 2.5) {
+      for (let north = -3.5; north <= 3.5; north += 0.5) expect(under.heightAt(east, north)).toBeLessThanOrEqual(2 - 1.1 + 1e-9);
+    }
+    // Further away the hill is untouched.
+    expect(yAt(20, 20)).toBeCloseTo(9, 6);
     // Distant hill & mountain above tunnel (north = 40) stay untouched at 10 - 1 = 9 m.
     expect(yAt(20, 40)).toBeCloseTo(9, 6);
 
@@ -129,8 +137,9 @@ describe('finer terrain mesh', () => {
       for (let east = 20; east <= 220; east += 5) worst = Math.max(worst, 30 - surface.heightAt(east, 125));
       return worst;
     };
-    expect(hang(1)).toBeGreaterThan(15);
+    expect(hang(1)).toBeGreaterThan(8);
     expect(hang(3)).toBeLessThan(5);
+    expect(hang(3)).toBeLessThan(hang(1) / 2);
     // Both roads stay clear of the surface.
     const surface = buildTerrainSurface(plateau, 1, 257, carve, 3);
     for (let east = 20; east <= 220; east += 5) {

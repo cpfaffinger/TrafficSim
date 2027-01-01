@@ -163,6 +163,11 @@ describe('terrainNormals', () => {
     const north = terrainNormals(positions, (_e, n) => 0.1 * n);
     expect(north[2]).toBeCloseTo(0.1 / Math.hypot(0.1, 1), 6);
     expect(north[0]).toBeCloseTo(0, 6);
+    // Beyond the last height sample there is no relief: straight up, also where the slope would lean.
+    const bounds = { west: -10, south: 0, east: 10, north: 10 };
+    const mixed = terrainNormals([0, 5, -5, 50, 5, -5, 0, 5, 50, -50, 5, -5], (e) => 0.1 * e, 10, bounds);
+    expect(mixed[0]).toBeLessThan(-0.05); // inside: leans
+    expect([...mixed.slice(3)]).toEqual([0, 1, 0, 0, 1, 0, 0, 1, 0]); // east, north and west of the grid
     // Unit length everywhere.
     for (let i = 0; i < north.length; i += 3) expect(Math.hypot(north[i]!, north[i + 1]!, north[i + 2]!)).toBeCloseTo(1, 6);
   });

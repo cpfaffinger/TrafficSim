@@ -14,7 +14,7 @@ import { MeshData, type PickTarget } from '../network/meshData';
 import { offsetPolyline } from '../network/polyline';
 import { buildNetworkMeshes, type NetworkMeshes } from '../network/networkMeshes';
 import type { BBox, GeoOrigin, NetworkPackage, TerrainGrid } from '../network/types';
-import { drapeOnTerrain, subdivide, terrainHeightAt, terrainNormals } from '../network/terrain';
+import { drapeOnTerrain, subdivide, terrainBounds, terrainHeightAt, terrainNormals, type TerrainBounds } from '../network/terrain';
 import { TerrainLayer } from './TerrainLayer';
 import { disposeGroup, subsetGeometry, toBufferGeometry } from './geometry';
 import { RtsCameraController } from './RtsCameraController';
@@ -103,9 +103,9 @@ function createSkyDome(): THREE.Mesh {
 const GROUND_COLORS = { landuse: COLORS.landuse, park: COLORS.park, water: COLORS.water } as const;
 
 /** Lights a mesh draped on the terrain like the terrain itself (smooth normals from the height field). */
-function smoothOnTerrain(mesh: THREE.Mesh, heightAt: (east: number, north: number) => number): void {
+function smoothOnTerrain(mesh: THREE.Mesh, heightAt: (east: number, north: number) => number, bounds: TerrainBounds): void {
   const position = mesh.geometry.getAttribute('position');
-  mesh.geometry.setAttribute('normal', new THREE.BufferAttribute(terrainNormals(position.array, heightAt), 3));
+  mesh.geometry.setAttribute('normal', new THREE.BufferAttribute(terrainNormals(position.array, heightAt, 10, bounds), 3));
 }
 
 export type BasemapStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
@@ -835,7 +835,7 @@ export class NetworkScene {
             ? new THREE.MeshLambertMaterial({ color: GROUND_COLORS[kind], depthWrite: false, side: THREE.DoubleSide })
             : new THREE.MeshBasicMaterial({ color: GROUND_COLORS[kind], depthWrite: false, side: THREE.DoubleSide });
           const mesh = this.addMesh(this.basemapGroup, meshes[kind], mat);
-          if (terrain) smoothOnTerrain(mesh, (east, north) => terrainHeightAt(terrain, east, north));
+          if (terrain) smoothOnTerrain(mesh, (east, north) => terrainHeightAt(terrain, east, north), terrainBounds(terrain));
           mesh.renderOrder = -3.5 + order * 0.1;
         });
         this.dirty = true;
@@ -885,7 +885,7 @@ export class NetworkScene {
             ? new THREE.MeshLambertMaterial({ color, depthWrite: false, side: THREE.DoubleSide })
             : new THREE.MeshBasicMaterial({ color, depthWrite: false, side: THREE.DoubleSide });
           const mesh = this.addMesh(this.basemapGroup, meshes[GROUND_ORDER[order]!], mat);
-          if (terrain) smoothOnTerrain(mesh, surfaceHeight);
+          if (terrain) smoothOnTerrain(mesh, surfaceHeight, terrainBounds(terrain));
           mesh.renderOrder = -3 + order;
         };
         ground(COLORS.landuse, 0);

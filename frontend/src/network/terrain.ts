@@ -216,20 +216,40 @@ export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carv
   return buildTerrainSurface(t, offset, maxSide, carve).mesh;
 }
 
+/** Extent (ENU metres) the height samples of a grid cover. */
+export interface TerrainBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+export function terrainBounds(t: TerrainGrid): TerrainBounds {
+  return { west: t.west, south: t.south, east: t.west + (t.columns - 1) * t.cellSize, north: t.south + (t.rows - 1) * t.cellSize };
+}
+
 /**
  * Smooth surface normals (scene coordinates: x east, y up, z −north) for the vertices of a mesh
  * draped on the terrain: the gradient of the height field at every vertex, so flat polygons lying on
  * the terrain (fields, forest, water) are lit like the terrain mesh itself and not facet by facet.
+ * Outside `bounds` (beyond the last height sample, where the edge height is simply continued) there is
+ * no relief to light: those vertices face straight up, otherwise the edge row would be smeared outwards
+ * as bands of shade.
  */
 export function terrainNormals(
   positions: ArrayLike<number>,
   heightAt: (east: number, north: number) => number,
   step = 10,
+  bounds?: TerrainBounds,
 ): Float32Array {
   const out = new Float32Array(positions.length);
   for (let i = 0; i + 2 < positions.length; i += 3) {
     const east = positions[i]!;
     const north = -positions[i + 2]!;
+    if (bounds && (east < bounds.west || east > bounds.east || north < bounds.south || north > bounds.north)) {
+      out[i + 1] = 1;
+      continue;
+    }
     const gradEast = (heightAt(east + step, north) - heightAt(east - step, north)) / (2 * step);
     const gradNorth = (heightAt(east, north + step) - heightAt(east, north - step)) / (2 * step);
     const length = Math.hypot(gradEast, gradNorth, 1);

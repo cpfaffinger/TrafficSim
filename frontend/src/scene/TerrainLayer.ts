@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrainSurface, terrainRange, type TerrainCarveSources, type TerrainSurface } from '../network/terrain';
+import { buildTerrainSurface, refineFor, terrainRange, type TerrainCarveSources, type TerrainSurface } from '../network/terrain';
 import type { TerrainGrid } from '../network/types';
 import { disposeGroup, toBufferGeometry } from './geometry';
 
@@ -10,7 +10,8 @@ const TERRAIN_OFFSET = 1;
 
 /**
  * Shaded height-field mesh of the package terrain (#87, ADR-0018), toggleable. One indexed mesh of at
- * most ~66 k vertices; rebuilt per package.
+ * most ~300 k vertices (the grid itself, or up to 3x finer for small grids so the carving under roads stays
+ * narrow); rebuilt per package.
  */
 export class TerrainLayer {
   readonly group = new THREE.Group();
@@ -21,7 +22,7 @@ export class TerrainLayer {
   load(terrain: TerrainGrid | undefined | null, carve?: TerrainCarveSources): void {
     this.clear();
     if (!terrain) return;
-    const surface = buildTerrainSurface(terrain, TERRAIN_OFFSET, 257, carve);
+    const surface = buildTerrainSurface(terrain, TERRAIN_OFFSET, 257, carve, refineFor(terrain));
     const material = new THREE.MeshLambertMaterial({ color: TERRAIN_COLOR, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
     const mesh = new THREE.Mesh(toBufferGeometry(surface.mesh), material);
     mesh.matrixAutoUpdate = false;

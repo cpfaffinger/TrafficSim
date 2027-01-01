@@ -3,7 +3,7 @@ import { readGoldenFixtureJson } from '../test/goldenFixture';
 import { straightLink } from '../test/networkFactory';
 import { MeshData } from './meshData';
 import { parseNetworkPackage } from './parse';
-import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, subdivide, terrainHeightAt, terrainRange } from './terrain';
+import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, refineFor, subdivide, terrainHeightAt, terrainRange } from './terrain';
 import type { TerrainGrid } from './types';
 
 /** 3×2 samples, 10 m cells from (−10, 0): heights rise 1 m per column and 10 m per row. */
@@ -87,6 +87,58 @@ describe('buildTerrainMesh', () => {
   });
 });
 
+describe('finer terrain mesh', () => {
+  it('chooses the refinement from the vertex budget', () => {
+    const grid = (columns: number, rows: number): TerrainGrid => ({ west: 0, south: 0, cellSize: 30, columns, rows, heights: [], originElevation: 0 });
+    expect(refineFor(grid(194, 153))).toBe(3); // Krems: 29.7 k samples
+    expect(refineFor(grid(400, 400))).toBe(1); // 160 k samples: the grid itself
+    expect(refineFor(grid(300, 200))).toBe(2); // 60 k samples
+    expect(refineFor(grid(3, 2))).toBe(3); // never finer than 3x
+    expect(refineFor(grid(0, 0))).toBe(1);
+  });
+
+  it('keeps the surface of the grid and adds vertices between its samples', () => {
+    const plain = buildTerrainSurface(grid, 1);
+    const fine = buildTerrainSurface(grid, 1, 257, undefined, 3);
+    expect(plain.mesh.vertexCount).toBe(6);
+    expect(fine.mesh.vertexCount).toBe(7 * 4); // (3 - 1) * 3 + 1 by (2 - 1) * 3 + 1
+    expect(fine.mesh.triangleCount).toBe(6 * 3 * 2);
+    for (const [east, north] of [[-10, 0], [-3, 2.5], [0, 5], [4.4, 7.7], [10, 10]] as const) {
+      expect(fine.heightAt(east!, north!)).toBeCloseTo(plain.heightAt(east!, north!), 9);
+      expect(fine.heightAt(east!, north!)).toBeCloseTo(terrainHeightAt(grid, east!, north!) - 1, 9);
+    }
+  });
+
+  it('does not refine a decimated grid', () => {
+    const big: TerrainGrid = { west: 0, south: 0, cellSize: 30, columns: 300, rows: 10, heights: new Array<number>(3000).fill(5), originElevation: 0 };
+    expect(buildTerrainSurface(big, 0, 100, undefined, 3).mesh.vertexCount).toBe(buildTerrainSurface(big, 0, 100).mesh.vertexCount);
+  });
+
+  it('carves narrower: a road on a slope no longer hangs over the trench of a lower road nearby', () => {
+    // A 240 m square plateau at 30 m with a lower road cut into it at z = 10 and a road on the
+    // plateau at z = 30, 25 m away. On the 30 m grid the trench of the lower road reaches the upper
+    // road; on a 10 m mesh it does not.
+    const size = 9;
+    const plateau: TerrainGrid = { west: 0, south: 0, cellSize: 30, columns: size, rows: size, heights: new Array<number>(size * size).fill(30), originElevation: 0 };
+    const low = straightLink('low', 'n1', 'n2', [0, 100], [240, 100], { width: 7, z: 10 });
+    const high = straightLink('high', 'n3', 'n4', [0, 125], [240, 125], { width: 7, z: 30 });
+    const carve = { links: [low, high] };
+    const hang = (refine: number) => {
+      const surface = buildTerrainSurface(plateau, 1, 257, carve, refine);
+      let worst = -Infinity;
+      for (let east = 20; east <= 220; east += 5) worst = Math.max(worst, 30 - surface.heightAt(east, 125));
+      return worst;
+    };
+    expect(hang(1)).toBeGreaterThan(15);
+    expect(hang(3)).toBeLessThan(5);
+    // Both roads stay clear of the surface.
+    const surface = buildTerrainSurface(plateau, 1, 257, carve, 3);
+    for (let east = 20; east <= 220; east += 5) {
+      expect(surface.heightAt(east, 100)).toBeLessThanOrEqual(10 - 1.1 + 1e-9);
+      expect(surface.heightAt(east, 125)).toBeLessThanOrEqual(30 - 1.0 + 1e-9);
+    }
+  });
+});
 describe('drapeOnTerrain', () => {
   it('lifts vertices by the terrain height under them', () => {
     const mesh = new MeshData();

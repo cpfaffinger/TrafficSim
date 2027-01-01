@@ -45,22 +45,52 @@ export function terrainRange(t: TerrainGrid): [min: number, max: number] {
   return [min, max];
 }
 
+/** Most a terrain cell is split into per side by [`refineFor`]. */
+export const TERRAIN_REFINE_MAX = 3;
+
+/**
+ * How many times finer than the grid a terrain mesh can be built within `maxVertices` vertices
+ * (1 = the grid itself). A finer mesh keeps the carving under road corridors narrow, so a road on a
+ * slope does not hang over the trench dug for a neighbouring road at another height.
+ */
+export function refineFor(t: TerrainGrid, maxVertices = 300_000): number {
+  const samples = t.columns * t.rows;
+  if (samples <= 0) return 1;
+  return Math.max(1, Math.min(TERRAIN_REFINE_MAX, Math.floor(Math.sqrt(maxVertices / samples))));
+}
+
 /**
  * Height-field mesh and exact surface height sampler of the grid, `offset` metres below the terrain
  * (roads and draped basemap stay on top). Grids larger than `maxSide` samples per side are decimated
- * to keep the vertex count sane. When `carve` is provided, every terrain vertex adjacent to a
- * non-tunnel road corridor is depressed below the smoothed road elevation so hillside triangles
- * never poke through road surfaces.
+ * to keep the vertex count sane; smaller grids can be built `refine` times finer (bilinear heights,
+ * see [`refineFor`]). When `carve` is provided, every terrain vertex adjacent to a non-tunnel road
+ * corridor is depressed below the smoothed road elevation so hillside triangles never poke through
+ * road surfaces.
  */
-export function buildTerrainSurface(t: TerrainGrid, offset = 1, maxSide = 257, carve?: TerrainCarveSources): TerrainSurface {
+export function buildTerrainSurface(
+  t: TerrainGrid,
+  offset = 1,
+  maxSide = 257,
+  carve?: TerrainCarveSources,
+  refine = 1,
+): TerrainSurface {
   const mesh = new MeshData();
   const step = Math.max(1, Math.ceil(Math.max(t.columns, t.rows) / maxSide));
+  const fine = step === 1 ? Math.max(1, Math.floor(refine)) : 1;
+  // Vertex positions along east and north in grid units (cells).
   const cols: number[] = [];
   const rows: number[] = [];
-  for (let c = 0; c < t.columns; c += step) cols.push(c);
-  if (cols.at(-1) !== t.columns - 1) cols.push(t.columns - 1);
-  for (let r = 0; r < t.rows; r += step) rows.push(r);
-  if (rows.at(-1) !== t.rows - 1) rows.push(t.rows - 1);
+  if (fine > 1) {
+    for (let c = 0; c <= (t.columns - 1) * fine; c++) cols.push(c / fine);
+    for (let r = 0; r <= (t.rows - 1) * fine; r++) rows.push(r / fine);
+  } else {
+    for (let c = 0; c < t.columns; c += step) cols.push(c);
+    if (cols.at(-1) !== t.columns - 1) cols.push(t.columns - 1);
+    for (let r = 0; r < t.rows; r += step) rows.push(r);
+    if (rows.at(-1) !== t.rows - 1) rows.push(t.rows - 1);
+  }
+  /** Spacing of the regular vertices in grid units. */
+  const unit = fine > 1 ? 1 / fine : step;
 
   const n = cols.length;
   const m = rows.length;
@@ -68,12 +98,14 @@ export function buildTerrainSurface(t: TerrainGrid, offset = 1, maxSide = 257, c
   for (let i = 0; i < m; i++) {
     const r = rows[i]!;
     for (let j = 0; j < n; j++) {
-      zs[i * n + j] = t.heights[r * t.columns + cols[j]!]! - offset;
+      const c = cols[j]!;
+      const height = fine > 1 ? terrainHeightAt(t, t.west + c * t.cellSize, t.south + r * t.cellSize) : t.heights[r * t.columns + c]!;
+      zs[i * n + j] = height - offset;
     }
   }
 
   if (carve) {
-    const gridStep = step * t.cellSize;
+    const gridStep = unit * t.cellSize;
     const clearance = Math.max(offset, ROAD_CARVE_CLEARANCE);
     const carvePolyline = (line: readonly Vec3[], halfWidth: number) => {
       if (line.length < 2) return;
@@ -148,8 +180,8 @@ export function buildTerrainSurface(t: TerrainGrid, offset = 1, maxSide = 257, c
   const heightAt = (east: number, north: number): number => {
     const fx = Math.min(Math.max((east - t.west) / t.cellSize, 0), t.columns - 1);
     const fy = Math.min(Math.max((north - t.south) / t.cellSize, 0), t.rows - 1);
-    const j = Math.min(Math.floor(fx / step), n - 2);
-    const i = Math.min(Math.floor(fy / step), m - 2);
+    const j = Math.min(Math.floor(fx / unit), n - 2);
+    const i = Math.min(Math.floor(fy / unit), m - 2);
     const cSpan = cols[j + 1]! - cols[j]!;
     const rSpan = rows[i + 1]! - rows[i]!;
     const tx = cSpan > 0 ? Math.min(Math.max((fx - cols[j]!) / cSpan, 0), 1) : 0;

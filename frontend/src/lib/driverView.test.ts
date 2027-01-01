@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compassCardinal, DRIVER_EYE_HEIGHT, headingToCompassDeg, stepDriverView, wrapAngle, type VehiclePose } from './driverView';
+import { compassCardinal, DRIVER_CAMERA_FAR, DRIVER_EYE_HEIGHT, headingToCompassDeg, SKY_DOME_RADIUS, stepDriverView, wrapAngle, type VehiclePose } from './driverView';
 
 const car = (over: Partial<VehiclePose> = {}): VehiclePose => ({
   id: 7,
@@ -48,5 +48,16 @@ describe('driverView', () => {
     const first = stepDriverView(car({ x: 0, y: 0, z: 0, heading: 0, speed: 25 }), null, 0.016);
     const glitch = stepDriverView(car({ x: 0.4, y: 0, z: 0, heading: Math.PI, speed: 25 }), first.smoother, 0.016);
     expect(glitch.telemetry.headingDeg).toBeCloseTo(90, 2);
+  });
+});
+
+describe('sky dome', () => {
+  it('lies inside the far clipping plane of the driver camera, with room for the corners of the view', () => {
+    // The far plane clips by depth along the view axis: a point of the dome at the angle theta off the axis has the
+    // depth radius * cos(theta). At the corners of a 65 degree, 2:1 view that is about 55 degrees.
+    const corner = (55 * Math.PI) / 180;
+    expect(SKY_DOME_RADIUS).toBeLessThan(DRIVER_CAMERA_FAR);
+    expect(SKY_DOME_RADIUS * Math.cos(0)).toBeLessThan(DRIVER_CAMERA_FAR * 0.8);
+    expect(SKY_DOME_RADIUS * Math.cos(corner)).toBeLessThan(DRIVER_CAMERA_FAR);
   });
 });

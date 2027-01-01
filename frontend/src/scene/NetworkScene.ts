@@ -6,7 +6,7 @@ import { loadBasemap, loadBasemapRing } from '../basemap/loader';
 import { expandBbox as expandBboxKm } from '../basemap/tiles';
 import { lodFor, sameLod, type LodState } from '../lib/lod';
 import { expandBbox } from '../lib/area';
-import { stepDriverView, type DriverSmoother, type DriverTelemetry, type VehiclePose } from '../lib/driverView';
+import { DRIVER_CAMERA_FAR, SKY_DOME_RADIUS, stepDriverView, type DriverSmoother, type DriverTelemetry, type VehiclePose } from '../lib/driverView';
 import { clampState, frameRect, limitsFor, type RtsCameraState } from '../lib/rtsCamera';
 import { nextPick, uniqueOwners, type PreviousPick } from '../lib/picking';
 import { fromScene, LocalTangentPlane, toScene } from '../network/geo';
@@ -63,9 +63,7 @@ function addRibbon(data: MeshData, line: [number, number, number][], width: numb
 
 /** Vertex-colored gradient sky dome shown around the horizon in first-person driver view. */
 function createSkyDome(): THREE.Mesh {
-  // Radius matches the RTS camera far plane (5000 m) so the dome never clips into view at
-  // altitude; driver view uses a shorter far plane (3500 m) but stays well inside this.
-  const geo = new THREE.SphereGeometry(5500, 28, 18);
+  const geo = new THREE.SphereGeometry(SKY_DOME_RADIUS, 28, 18);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const zenith = new THREE.Color(0x3b7eb8);
@@ -75,7 +73,7 @@ function createSkyDome(): THREE.Mesh {
   const c = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
-    const ny = pos.getY(i) / 2600;
+    const ny = pos.getY(i) / SKY_DOME_RADIUS;
     if (ny >= 0) {
       const t = Math.pow(Math.min(1, ny), 0.55);
       if (t < 0.35) {
@@ -628,7 +626,7 @@ export class NetworkScene {
     for (const m of this.lodMeshes.buildings) m.visible = true;
     this.camera.fov = 65;
     this.camera.near = 0.25;
-    this.camera.far = 3500;
+    this.camera.far = DRIVER_CAMERA_FAR;
     this.camera.updateProjectionMatrix();
     this.skyDome.visible = true;
 

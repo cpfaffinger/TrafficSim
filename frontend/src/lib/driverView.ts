@@ -39,6 +39,15 @@ export interface DriverTelemetry {
   vehicleClass: VehicleClassName;
 }
 
+/** Far clipping plane (m) of the camera in driver view. */
+export const DRIVER_CAMERA_FAR = 3500;
+
+/**
+ * Radius (m) of the sky dome around the driver: it has to lie inside the far clipping plane of the driver
+ * camera, otherwise the renderer clips it away and only the corners of the sky are left.
+ */
+export const SKY_DOME_RADIUS = 2600;
+
 /** Seated driver eye height above ground per vehicle class (m). */
 export const DRIVER_EYE_HEIGHT: Record<VehicleClassName, number> = {
   car: 1.38,

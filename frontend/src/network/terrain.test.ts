@@ -3,7 +3,7 @@ import { readGoldenFixtureJson } from '../test/goldenFixture';
 import { straightLink } from '../test/networkFactory';
 import { MeshData } from './meshData';
 import { parseNetworkPackage } from './parse';
-import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, refineFor, subdivide, terrainHeightAt, terrainRange } from './terrain';
+import { buildTerrainMesh, buildTerrainSurface, drapeOnTerrain, refineFor, subdivide, terrainHeightAt, terrainNormals, terrainRange } from './terrain';
 import type { TerrainGrid } from './types';
 
 /** 3×2 samples, 10 m cells from (−10, 0): heights rise 1 m per column and 10 m per row. */
@@ -137,6 +137,25 @@ describe('finer terrain mesh', () => {
       expect(surface.heightAt(east, 100)).toBeLessThanOrEqual(10 - 1.1 + 1e-9);
       expect(surface.heightAt(east, 125)).toBeLessThanOrEqual(30 - 1.0 + 1e-9);
     }
+  });
+});
+describe('terrainNormals', () => {
+  it('points up on level ground and leans against the slope on a hillside', () => {
+    // Scene coordinates: x = east, y = up, z = -north.
+    const positions = [0, 5, 0, 20, 7, -40];
+    const level = terrainNormals(positions, () => 3);
+    [0, 1, 0, 0, 1, 0].forEach((want, i) => expect(level[i]).toBeCloseTo(want, 6));
+    // Rising 10 % towards the east: the normal tilts west (-x).
+    const east = terrainNormals(positions, (e) => 0.1 * e);
+    expect(east[0]).toBeCloseTo(-0.1 / Math.hypot(0.1, 1), 6);
+    expect(east[1]).toBeCloseTo(1 / Math.hypot(0.1, 1), 6);
+    expect(east[2]).toBeCloseTo(0, 6);
+    // Rising 10 % towards the north: the normal tilts south, which is +z in scene coordinates.
+    const north = terrainNormals(positions, (_e, n) => 0.1 * n);
+    expect(north[2]).toBeCloseTo(0.1 / Math.hypot(0.1, 1), 6);
+    expect(north[0]).toBeCloseTo(0, 6);
+    // Unit length everywhere.
+    for (let i = 0; i < north.length; i += 3) expect(Math.hypot(north[i]!, north[i + 1]!, north[i + 2]!)).toBeCloseTo(1, 6);
   });
 });
 describe('drapeOnTerrain', () => {

@@ -14,7 +14,7 @@ import { MeshData, type PickTarget } from '../network/meshData';
 import { offsetPolyline } from '../network/polyline';
 import { buildNetworkMeshes, type NetworkMeshes } from '../network/networkMeshes';
 import type { BBox, GeoOrigin, NetworkPackage, TerrainGrid } from '../network/types';
-import { drapeOnTerrain, subdivide, terrainHeightAt } from '../network/terrain';
+import { drapeOnTerrain, subdivide, terrainHeightAt, terrainNormals } from '../network/terrain';
 import { TerrainLayer } from './TerrainLayer';
 import { disposeGroup, subsetGeometry, toBufferGeometry } from './geometry';
 import { RtsCameraController } from './RtsCameraController';
@@ -101,6 +101,12 @@ function createSkyDome(): THREE.Mesh {
 }
 
 const GROUND_COLORS = { landuse: COLORS.landuse, park: COLORS.park, water: COLORS.water } as const;
+
+/** Lights a mesh draped on the terrain like the terrain itself (smooth normals from the height field). */
+function smoothOnTerrain(mesh: THREE.Mesh, heightAt: (east: number, north: number) => number): void {
+  const position = mesh.geometry.getAttribute('position');
+  mesh.geometry.setAttribute('normal', new THREE.BufferAttribute(terrainNormals(position.array, heightAt), 3));
+}
 
 export type BasemapStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
 
@@ -826,9 +832,10 @@ export class NetworkScene {
         }
         GROUND_ORDER.forEach((kind, order) => {
           const mat = terrain
-            ? new THREE.MeshLambertMaterial({ color: GROUND_COLORS[kind], depthWrite: false, flatShading: true, side: THREE.DoubleSide })
+            ? new THREE.MeshLambertMaterial({ color: GROUND_COLORS[kind], depthWrite: false, side: THREE.DoubleSide })
             : new THREE.MeshBasicMaterial({ color: GROUND_COLORS[kind], depthWrite: false, side: THREE.DoubleSide });
           const mesh = this.addMesh(this.basemapGroup, meshes[kind], mat);
+          if (terrain) smoothOnTerrain(mesh, (east, north) => terrainHeightAt(terrain, east, north));
           mesh.renderOrder = -3.5 + order * 0.1;
         });
         this.dirty = true;
@@ -854,7 +861,8 @@ export class NetworkScene {
         disposeGroup(this.basemapGroup);
         this.basemapBbox = bbox;
         this.basemapLoading = false;
-        const buildingDatumAt = terrain ? (east: number, north: number) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north) : undefined;
+        const surfaceHeight = (east: number, north: number) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain!, east, north);
+        const buildingDatumAt = terrain ? surfaceHeight : undefined;
         const buildingGroundAt = terrain
           ? (east: number, north: number) => (this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north)) - 1
           : () => this.ground.position.y;
@@ -867,16 +875,17 @@ export class NetworkScene {
           // which differs from the decimated mesh on hilly terrain, causing seams).
           for (const kind of ['landuse', 'park', 'water'] as const) {
             meshes[kind] = subdivide(meshes[kind], terrain.cellSize);
-            drapeOnTerrain(meshes[kind], terrain, (east, north) => this.terrain.heightAt(east, north) ?? terrainHeightAt(terrain, east, north));
+            drapeOnTerrain(meshes[kind], terrain, surfaceHeight);
           }
         }
         // Ground layers never hide roads, vehicles or markings: drawn first (terrain, landuse, park,
         // water) without writing depth, so on slopes where they rise above a road the road stays visible.
         const ground = (color: number, order: number) => {
           const mat = terrain
-            ? new THREE.MeshLambertMaterial({ color, depthWrite: false, flatShading: true, side: THREE.DoubleSide })
+            ? new THREE.MeshLambertMaterial({ color, depthWrite: false, side: THREE.DoubleSide })
             : new THREE.MeshBasicMaterial({ color, depthWrite: false, side: THREE.DoubleSide });
           const mesh = this.addMesh(this.basemapGroup, meshes[GROUND_ORDER[order]!], mat);
+          if (terrain) smoothOnTerrain(mesh, surfaceHeight);
           mesh.renderOrder = -3 + order;
         };
         ground(COLORS.landuse, 0);

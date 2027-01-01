@@ -205,6 +205,29 @@ export function buildTerrainMesh(t: TerrainGrid, offset = 1, maxSide = 257, carv
   return buildTerrainSurface(t, offset, maxSide, carve).mesh;
 }
 
+/**
+ * Smooth surface normals (scene coordinates: x east, y up, z −north) for the vertices of a mesh
+ * draped on the terrain: the gradient of the height field at every vertex, so flat polygons lying on
+ * the terrain (fields, forest, water) are lit like the terrain mesh itself and not facet by facet.
+ */
+export function terrainNormals(
+  positions: ArrayLike<number>,
+  heightAt: (east: number, north: number) => number,
+  step = 10,
+): Float32Array {
+  const out = new Float32Array(positions.length);
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    const east = positions[i]!;
+    const north = -positions[i + 2]!;
+    const gradEast = (heightAt(east + step, north) - heightAt(east - step, north)) / (2 * step);
+    const gradNorth = (heightAt(east, north + step) - heightAt(east, north - step)) / (2 * step);
+    const length = Math.hypot(gradEast, gradNorth, 1);
+    out[i] = -gradEast / length;
+    out[i + 1] = 1 / length;
+    out[i + 2] = gradNorth / length;
+  }
+  return out;
+}
 /** Lifts every vertex of a mesh (scene coordinates) by the terrain height under it.
  * An optional `heightFn` overrides the default bilinear grid lookup so callers can
  * use the carved/decimated surface instead of the raw grid (bug fix: ground polygons
